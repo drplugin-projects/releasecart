@@ -790,6 +790,18 @@ class OrderService {
 	}
 
 	/**
+	 * The parent order id of each given order that has one.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param array<int, int> $ids Order ids.
+	 * @return array<int, int> Parent ids keyed by order id.
+	 */
+	public function parentIdsOf( array $ids ): array {
+		return $this->orders->parentIdsOf( $ids );
+	}
+
+	/**
 	 * Count orders matching a collection query (for pagination).
 	 *
 	 * @since 1.0.0
@@ -1283,7 +1295,7 @@ class OrderService {
 				$clampNotices[] = self::quantityAdjustedNotice( $product->name(), $quantity );
 			}
 
-			$subtotal = $price->amount() * $quantity;
+			$subtotal = LineCharge::forLine( $price->amount() * $quantity, $price, $quantity, $line->productId() );
 
 			$items[] = new OrderItem(
 				null,

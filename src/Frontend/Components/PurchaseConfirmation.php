@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace DrPlugin\WP\ReleaseCart\Frontend\Components;
 
 use DrPlugin\WP\ReleaseCart\Frontend\AbstractComponent;
+use DrPlugin\WP\ReleaseCart\Frontend\PageResolver;
 use DrPlugin\WP\ReleaseCart\Frontend\RenderContext;
 use DrPlugin\WP\ReleaseCart\Customers\CustomerService;
 use DrPlugin\WP\ReleaseCart\Licensing\License;
@@ -69,28 +70,50 @@ final class PurchaseConfirmation extends AbstractComponent {
 	private Money $money;
 
 	/**
+	 * Finds the checkout page, where a failed payment can be paid again.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var PageResolver
+	 */
+	private PageResolver $pages;
+
+	/**
+	 * The parameters Stripe adds to a return URL, passed on to the checkout's retry.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var string[]
+	 */
+	private const STRIPE_RETURN_PARAMS = array( 'payment_intent', 'payment_intent_client_secret', 'setup_intent', 'setup_intent_client_secret', 'redirect_status' );
+
+	/**
 	 * Wire the component with its read collaborators.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes the page resolver for the retry link.
 	 *
 	 * @param OrderService      $orders    Order reads (uuid resolution).
 	 * @param LicenseService    $licenses  License reads (the order's keys).
 	 * @param CustomerDownloads $downloads The purchased-files/download assembler.
 	 * @param CustomerService   $customers Customer reads (the order's buyer, for the guard).
 	 * @param Money             $money     Money formatting.
+	 * @param PageResolver|null $pages     Finds the checkout page.
 	 */
 	public function __construct(
 		OrderService $orders,
 		LicenseService $licenses,
 		CustomerDownloads $downloads,
 		CustomerService $customers,
-		Money $money
+		Money $money,
+		?PageResolver $pages = null
 	) {
 		$this->orders    = $orders;
 		$this->licenses  = $licenses;
 		$this->downloads = $downloads;
 		$this->customers = $customers;
 		$this->money     = $money;
+		$this->pages     = $pages ?? new PageResolver();
 	}
 
 	/**
@@ -160,9 +183,9 @@ final class PurchaseConfirmation extends AbstractComponent {
 
 		$order = $this->orders->getByUuid( $uuid );
 
-		// Never expose unknown UUIDs or refund-ledger rows.
+		// Never expose unknown UUIDs or refund-ledger rows. On the checkout page the Checkout block says so.
 		if ( null === $order || OrderType::Refund === $order->type() ) {
-			return $this->renderTemplate( $this->stateData( 'not_found', $attrs ) );
+			return $this->onCheckoutPage() ? '' : $this->renderTemplate( $this->stateData( 'not_found', $attrs ) );
 		}
 
 		// A linked-account order also needs the matching login.
@@ -175,18 +198,20 @@ final class PurchaseConfirmation extends AbstractComponent {
 		switch ( $order->status() ) {
 			case OrderStatus::Pending:
 			case OrderStatus::Failed:
-				return $this->renderTemplate( $this->processingData( $attrs, $order ) );
+				$processing = $this->processingData( $attrs, $order );
+
+				return null === $processing ? '' : $this->renderTemplate( $processing );
 
 			case OrderStatus::Completed:
 			case OrderStatus::PartiallyRefunded:
 				return $this->renderTemplate( $this->receiptData( $attrs, $order ) );
 
 			case OrderStatus::Refunded:
-				return $this->renderTemplate( $this->refundedData( $attrs, $order ) );
+				return $this->onCheckoutPage() ? '' : $this->renderTemplate( $this->refundedData( $attrs, $order ) );
 
 			default:
 				// Never show detail for unsupported order states.
-				return $this->renderTemplate( $this->stateData( 'not_found', $attrs ) );
+				return $this->onCheckoutPage() ? '' : $this->renderTemplate( $this->stateData( 'not_found', $attrs ) );
 		}
 	}
 
@@ -252,22 +277,117 @@ final class PurchaseConfirmation extends AbstractComponent {
 	 * Build the pending-payment view data.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Returns null for a failed payment on a page that holds the checkout.
 	 *
 	 * @param array<string, mixed> $attrs Resolved attribute values.
 	 * @param Order                $order The unpaid order.
-	 * @return array<string, mixed>
+	 * @return array<string, mixed>|null Null when the Checkout block on this page shows the state.
 	 */
-	private function processingData( array $attrs, Order $order ): array {
-		$message = OrderStatus::Failed === $order->status()
-			? __( 'Your payment has not completed. If you retried the payment or your bank is still confirming it, this page will update automatically.', 'releasecart' )
-			: __( 'We are processing your payment. This page will update automatically once it is confirmed.', 'releasecart' );
+	private function processingData( array $attrs, Order $order ): ?array {
+		$hint = $this->returnValue( 'redirect_status' );
+
+		// A retry that went through before its webhook leaves the order failed.
+		$failed = 'failed' === $hint || ( OrderStatus::Failed === $order->status() && '' === $hint );
+
+		if ( ! $failed ) {
+			return array(
+				'state'      => 'processing',
+				'title'      => (string) $attrs['title'],
+				'order_uuid' => $order->uuid(),
+				'message'    => __( 'We are processing your payment. This page will update automatically once it is confirmed.', 'releasecart' ),
+			);
+		}
+
+		// The Checkout block on this page says so and holds the retry form.
+		if ( $this->onCheckoutPage() ) {
+			return null;
+		}
 
 		return array(
 			'state'      => 'processing',
-			'title'      => (string) $attrs['title'],
+			'title'      => __( 'Your payment was not completed', 'releasecart' ),
 			'order_uuid' => $order->uuid(),
-			'message'    => $message,
+			'message'    => __( 'Your payment has not completed. If you retried the payment or your bank is still confirming it, this page will update automatically.', 'releasecart' ),
+			'retry_url'  => $this->retryUrl( $order ),
 		);
+	}
+
+	/**
+	 * The checkout's return page for this order, where the retry form lives.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param Order $order The unpaid order.
+	 * @return string The URL, or an empty string without a checkout page.
+	 */
+	private function retryUrl( Order $order ): string {
+		$checkout = $this->pages->url( PageResolver::CHECKOUT );
+		$created  = null !== $order->createdAt() ? strtotime( $order->createdAt() . ' UTC' ) : false;
+
+		// The checkout offers the form for a day after the order, like its own return page.
+		if ( null === $checkout || false === $created || time() - $created > Checkout::RETRY_SECONDS ) {
+			return '';
+		}
+
+		$args = array( 'releasecart_order' => $order->uuid() );
+
+		foreach ( self::STRIPE_RETURN_PARAMS as $name ) {
+			$value = $this->returnValue( $name );
+
+			if ( '' !== $value ) {
+				$args[ $name ] = $value;
+			}
+		}
+
+		// Without Stripe's intent and secret the checkout cannot show the form, so offer no link.
+		$paired = static fn ( string $id ): bool => isset( $args[ $id ], $args[ $id . '_client_secret' ] )
+			&& str_starts_with( $args[ $id . '_client_secret' ], $args[ $id ] . '_secret_' );
+
+		return $paired( 'payment_intent' ) || $paired( 'setup_intent' ) ? add_query_arg( $args, $checkout ) : '';
+	}
+
+	/**
+	 * Whether this page holds the checkout: the store's checkout page, or a page
+	 * with the Checkout block or shortcode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return bool
+	 */
+	private function onCheckoutPage(): bool {
+		// An archive's queried id is a term or a user, not a page.
+		if ( ! is_singular() ) {
+			return false;
+		}
+
+		$postId = (int) get_queried_object_id();
+
+		if ( $this->pages->isPage( PageResolver::CHECKOUT, $postId ) ) {
+			return true;
+		}
+
+		$post    = $postId > 0 ? get_post( $postId ) : null;
+		$content = is_object( $post ) && isset( $post->post_content ) ? (string) $post->post_content : '';
+
+		return '' !== $content && ( has_block( 'releasecart/checkout', $content ) || has_shortcode( $content, 'releasecart_checkout' ) );
+	}
+
+	/**
+	 * A Stripe return value from the query string: letters, digits and underscores only.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $name The query parameter.
+	 * @return string The value, or an empty string.
+	 */
+	private function returnValue( string $name ): string {
+		if ( ! isset( $_GET[ $name ] ) || ! is_string( $_GET[ $name ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display of Stripe's return parameters; no state change.
+			return '';
+		}
+
+		$value = sanitize_text_field( wp_unslash( $_GET[ $name ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display of Stripe's return parameters; no state change.
+
+		return 1 === preg_match( '/\A[A-Za-z0-9_]{1,255}\z/', $value ) ? $value : '';
 	}
 
 	/**

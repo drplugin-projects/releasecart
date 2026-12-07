@@ -36,19 +36,24 @@ final class ProFeatures {
 				'blurb' => __( 'Sell plans that renew on a schedule, with trials, upgrades, and automatic retries on a failed payment.', 'releasecart' ),
 			),
 			array(
+				'key'   => 'gateways',
+				'title' => __( 'PayPal, Mollie, Razorpay and Authorize.net', 'releasecart' ),
+				'blurb' => __( 'Take one-time payments and subscriptions through PayPal, Mollie, Razorpay and Authorize.net alongside Stripe.', 'releasecart' ),
+			),
+			array(
 				'key'   => 'tax',
 				'title' => __( 'EU VAT with VIES and OSS returns', 'releasecart' ),
 				'blurb' => __( 'Charge VAT at each buyer\'s country rate, check VAT numbers against VIES, and prepare your OSS return.', 'releasecart' ),
 			),
 			array(
-				'key'   => 'invoices',
-				'title' => __( 'PDF invoices', 'releasecart' ),
-				'blurb' => __( 'Issue a numbered PDF invoice for every order and let buyers download it from their account.', 'releasecart' ),
+				'key'   => 'gst',
+				'title' => __( 'GST for India', 'releasecart' ),
+				'blurb' => __( 'Charge GST as a business registered in India, issue GST tax invoices, and download the GST register.', 'releasecart' ),
 			),
 			array(
-				'key'   => 'paypal',
-				'title' => __( 'PayPal payments', 'releasecart' ),
-				'blurb' => __( 'Take payments through PayPal alongside Stripe.', 'releasecart' ),
+				'key'   => 'invoices',
+				'title' => __( 'PDF invoices and credit notes', 'releasecart' ),
+				'blurb' => __( 'Issue a numbered PDF invoice for every order and a credit note for every refund, and let buyers download them from their account.', 'releasecart' ),
 			),
 			array(
 				'key'   => 'affiliates',
@@ -73,7 +78,7 @@ final class ProFeatures {
 			array(
 				'key'   => 'migration',
 				'title' => __( 'Store migration', 'releasecart' ),
-				'blurb' => __( 'Import products and customers from another platform.', 'releasecart' ),
+				'blurb' => __( 'Import products, customers, orders and license keys from Easy Digital Downloads, License Manager for WooCommerce, SureCart or Lemon Squeezy.', 'releasecart' ),
 			),
 			array(
 				'key'   => 'elementor',
@@ -96,7 +101,7 @@ final class ProFeatures {
 	 * @return string The intro text.
 	 */
 	public function intro(): string {
-		return __( 'ReleaseCart Pro is a separate add-on that extends this plugin. It adds recurring billing, EU VAT handling, PDF invoices, PayPal, affiliates, cart recovery, and store analytics. The free plugin keeps working as it is.', 'releasecart' );
+		return __( 'ReleaseCart Pro is a separate add-on that extends this plugin. It adds PayPal, Mollie, Razorpay and Authorize.net, recurring billing, EU VAT and GST handling, PDF invoices and credit notes, affiliates, cart recovery, store analytics, and imports from other stores. The free plugin keeps working as it is.', 'releasecart' );
 	}
 
 	/**
@@ -107,7 +112,7 @@ final class ProFeatures {
 	 * @return string The notice text.
 	 */
 	public function notice(): string {
-		return __( 'ReleaseCart Pro adds subscriptions, EU VAT, PDF invoices, PayPal, affiliates, and cart recovery.', 'releasecart' );
+		return __( 'ReleaseCart Pro adds subscriptions, PayPal, Mollie, Razorpay and Authorize.net, EU VAT and GST, PDF invoices, affiliates, and cart recovery.', 'releasecart' );
 	}
 
 	/**

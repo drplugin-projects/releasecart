@@ -25,11 +25,13 @@ use DateTimeImmutable;
 final class License {
 
 	/**
-	 * The widest a license key may be, matching the `license_key` CHAR(35) column.
+	 * The widest a license key may be, matching the `license_key` varchar(64) column.
+	 *
+	 * @since 1.1.0 Public, and 64 instead of 35.
 	 *
 	 * @var int
 	 */
-	private const MAX_KEY_LENGTH = 35;
+	public const MAX_KEY_LENGTH = 64;
 
 	/**
 	 * Primary key, or null for a license that has not been persisted yet.
@@ -128,7 +130,7 @@ final class License {
 	 * @since 1.0.0
 	 *
 	 * @param int|null               $id              Primary key, or null when unsaved.
-	 * @param string                 $licenseKey      The license key (present, at most 35 chars).
+	 * @param string                 $licenseKey      The license key (present, at most 64 chars).
 	 * @param LicenseStatus          $status          Lifecycle status.
 	 * @param int                    $productId       Owning product id (must be positive).
 	 * @param int|null               $priceId         Price tier id, or null.
@@ -163,11 +165,13 @@ final class License {
 			throw new LicenseValidationException( __( 'A license must have a key.', 'releasecart' ) );
 		}
 
-		// The key is stored in a fixed CHAR(35) column, so anything longer would be
-		// truncated silently on write and never match on lookup. Reject it up front.
+		// A longer key does not fit the column, so it is refused here.
 		if ( strlen( $licenseKey ) > self::MAX_KEY_LENGTH ) {
+			/* translators: %d: the longest license key allowed, in characters. */
+			$message = sprintf( __( 'A license key cannot be longer than %d characters.', 'releasecart' ), self::MAX_KEY_LENGTH );
+
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
-			throw new LicenseValidationException( __( 'A license key cannot be longer than 35 characters.', 'releasecart' ) );
+			throw new LicenseValidationException( $message );
 		}
 
 		if ( $productId <= 0 ) {

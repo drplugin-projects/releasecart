@@ -131,6 +131,14 @@ class WebhookProcessor {
 			return 200;
 		}
 
+		if ( $event->forOtherMode() ) {
+			// Verified, but for the mode the store is not in: acknowledge it, act on nothing.
+			// The reason lets the Payments panel tell it from an unhandled event.
+			$this->events->markIgnored( $claimId, GatewayEventRepository::IGNORED_OTHER_MODE );
+
+			return 200;
+		}
+
 		$this->resolvedHandlers = $this->resolvedHandlers ?? self::filteredHandlerMap( $this->handlers );
 
 		$handler = $this->resolvedHandlers[ $gatewayId ][ $event->type() ] ?? null;

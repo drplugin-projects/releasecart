@@ -29,13 +29,26 @@ final class GatewayRequestException extends PaymentException {
 	 * @param string      $message    Human-readable failure description for logs.
 	 * @param string|null $errorCode  The gateway's machine error code (e.g. Stripe's "card_declined"), when the gateway returned one.
 	 * @param int|null    $httpStatus The HTTP status of the gateway response, or null for transport-level failures.
+	 * @param string|null $errorParam The request field the gateway refused, when it named one. Since 1.1.0.
 	 */
 	public function __construct(
 		string $message,
 		private readonly ?string $errorCode = null,
-		private readonly ?int $httpStatus = null
+		private readonly ?int $httpStatus = null,
+		private readonly ?string $errorParam = null
 	) {
 		parent::__construct( $message );
+	}
+
+	/**
+	 * The request field the gateway refused, when it named one.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return string|null
+	 */
+	public function errorParam(): ?string {
+		return $this->errorParam;
 	}
 
 	/**

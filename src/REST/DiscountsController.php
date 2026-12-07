@@ -54,6 +54,7 @@ final class DiscountsController extends AbstractRestController {
 		'starts_at',
 		'expires_at',
 		'status',
+		'settings',
 	);
 
 	/**
@@ -373,6 +374,7 @@ final class DiscountsController extends AbstractRestController {
 	 * Shape a discount for JSON.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Adds `settings`, an object even when empty.
 	 *
 	 * @param Discount $discount The discount to present.
 	 * @return array<string, mixed> The response representation.
@@ -398,6 +400,7 @@ final class DiscountsController extends AbstractRestController {
 			'status'            => $discount->status()->value,
 			'created_at'        => $discount->createdAt(),
 			'updated_at'        => $discount->updatedAt(),
+			'settings'          => (object) $discount->settings(),
 		);
 	}
 
@@ -560,6 +563,11 @@ final class DiscountsController extends AbstractRestController {
 				'type'              => 'string',
 				'enum'              => array( 'active', 'inactive' ),
 				'sanitize_callback' => 'sanitize_key',
+				'validate_callback' => 'rest_validate_request_arg',
+			),
+			'settings'          => array(
+				'description'       => __( 'Values for discount fields an add-on registers, keyed by field id. Unknown fields and values are dropped, and fields left out keep their saved values.', 'releasecart' ),
+				'type'              => 'object',
 				'validate_callback' => 'rest_validate_request_arg',
 			),
 		);

@@ -1,5 +1,5 @@
 /**
- * Dashboard with sales, links and latest orders.
+ * Dashboard with the setup card, sales, links and latest orders.
  *
  * Extension links stay out of the metric grid because they have no component.
  */
@@ -8,17 +8,22 @@
  * External dependencies
  */
 import { __, sprintf } from '@wordpress/i18n';
-import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from '@wordpress/element';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 /**
  * Internal dependencies
  */
 import { get, getList } from '../api/client';
+import { setHash } from '../app/navigate';
 import { useDashboardPanels } from '../app/dashboardPanels';
 import ScreenHeader from '../components/ScreenHeader';
+import SetupChecklistCard from '../setup/SetupChecklistCard';
+import { updateSetup, useSetupState } from '../setup/api';
 import { SkeletonTable } from '../components/Skeleton';
 import StatusBadge from '../components/StatusBadge';
 import { formatMinor } from '../utils/currency';
+import { buyerName } from '../utils/fullName';
 import {
 	formatOrderDate,
 	orderProductSummary,
@@ -130,9 +135,7 @@ function isHeadingLink( link ) {
  * @return {Element} A table row element.
  */
 function LatestOrderRow( { order, canEditUsers } ) {
-	// The name if the customer record carries one, else the email the order was
-	// placed with, which every order has.
-	const buyer = order.customer_name || order.email;
+	const buyer = buyerName( order );
 
 	return (
 		<tr>
@@ -182,6 +185,54 @@ export default function Dashboard( { boot } ) {
 	const canViewReports = hasCapability( caps, 'view_releasecart_reports' );
 	const canEditUsers = hasCapability( caps, 'edit_users' );
 	const dashboardPanels = useDashboardPanels( caps );
+	const queryClient = useQueryClient();
+	const setup = useSetupState( boot );
+	const welcomeRef = useRef( null );
+	const restarting = useRef( false );
+	const [ restartBusy, setRestartBusy ] = useState( false );
+	const [ restartError, setRestartError ] = useState( null );
+
+	/**
+	 * Open setup again, then the wizard, so the wizard reads the new state.
+	 *
+	 * @param {Event} event The click event.
+	 * @return {Promise<void>} Resolves once the wizard is open.
+	 */
+	const restartSetup = async ( event ) => {
+		// A click that opens a tab or a window is the browser's.
+		if (
+			event.button !== 0 ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.shiftKey ||
+			event.altKey
+		) {
+			return;
+		}
+		event.preventDefault();
+		if ( restarting.current ) {
+			return;
+		}
+
+		const from = window.location.hash;
+		restarting.current = true;
+		setRestartBusy( true );
+		setRestartError( null );
+		try {
+			await updateSetup( queryClient, { status: 'pending' } );
+		} catch ( failure ) {
+			setRestartError( failure || {} );
+			return;
+		} finally {
+			restarting.current = false;
+			setRestartBusy( false );
+		}
+
+		// The merchant may have moved on while the post ran.
+		if ( window.location.hash === from ) {
+			setHash( '#/setup' );
+		}
+	};
 
 	// Link panels have no component and stay out of the metric grid.
 	const metricPanels = dashboardPanels.filter(
@@ -238,8 +289,21 @@ export default function Dashboard( { boot } ) {
 		<section className="releasecart-admin-screen releasecart-admin-dashboard">
 			<ScreenHeader title={ __( 'Dashboard', 'releasecart' ) } />
 
+			<SetupChecklistCard
+				boot={ boot }
+				onDismiss={ () =>
+					welcomeRef.current && welcomeRef.current.focus()
+				}
+			/>
+
 			<div className="releasecart-admin-card releasecart-admin-dashboard-welcome">
-				<h2>{ welcomeHeading }</h2>
+				<h2
+					ref={ welcomeRef }
+					tabIndex="-1"
+					className="releasecart-admin-dashboard-welcome__title"
+				>
+					{ welcomeHeading }
+				</h2>
 				<p>
 					{ __(
 						'Here is a quick overview of your store.',
@@ -378,6 +442,47 @@ export default function Dashboard( { boot } ) {
 						<p>{ link.description }</p>
 					</div>
 				) ) }
+				{ setup.allowed && ! setup.open && (
+					<div className="releasecart-admin-card">
+						<h2>
+							<a
+								href="#/setup"
+								onClick={ restartSetup }
+								aria-disabled={
+									restartBusy ? 'true' : undefined
+								}
+							>
+								{ __( 'Setup Wizard', 'releasecart' ) }
+							</a>
+						</h2>
+						<p>
+							{ __(
+								'Run the setup wizard again to review the store basics.',
+								'releasecart'
+							) }
+						</p>
+						{ restartError && (
+							<p
+								role="alert"
+								className="releasecart-admin-dashboard-setup-error"
+							>
+								{ restartError.message
+									? sprintf(
+											/* translators: %s: the error message from the server. */
+											__(
+												'The setup wizard could not be opened. %s',
+												'releasecart'
+											),
+											restartError.message
+									  )
+									: __(
+											'The setup wizard could not be opened.',
+											'releasecart'
+									  ) }
+							</p>
+						) }
+					</div>
+				) }
 				{ linkPanels.map( ( entry ) => (
 					<div className="releasecart-admin-card" key={ entry.id }>
 						<h2>

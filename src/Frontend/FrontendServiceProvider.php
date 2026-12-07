@@ -52,6 +52,7 @@ use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Orders\CartService;
 use DrPlugin\WP\ReleaseCart\Orders\OrderService;
 use DrPlugin\WP\ReleaseCart\Payments\GatewayRegistry;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeSettings;
 use DrPlugin\WP\ReleaseCart\Products\ProductService;
 use DrPlugin\WP\ReleaseCart\Products\TermService;
 use DrPlugin\WP\ReleaseCart\Updates\ChangelogRenderer;
@@ -428,7 +429,8 @@ class FrontendServiceProvider implements ServiceProvider {
 				$c->get( LicenseService::class ),
 				$c->get( CustomerDownloads::class ),
 				$c->get( CustomerService::class ),
-				$c->get( Money::class )
+				$c->get( Money::class ),
+				$c->get( PageResolver::class )
 			)
 		);
 
@@ -462,7 +464,9 @@ class FrontendServiceProvider implements ServiceProvider {
 				$c->has( \DrPlugin\WP\ReleaseCart\Discounts\DiscountService::class )
 					? $c->get( \DrPlugin\WP\ReleaseCart\Discounts\DiscountService::class )
 					: null,
-				self::discountComposer( $c )
+				self::discountComposer( $c ),
+				$c->get( OrderService::class ),
+				$c->has( StripeSettings::class ) ? $c->get( StripeSettings::class ) : null
 			)
 		);
 	}

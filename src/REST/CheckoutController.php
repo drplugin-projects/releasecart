@@ -369,6 +369,13 @@ final class CheckoutController extends AbstractRestController {
 			$this->rateLimitSpend( 'checkout_discount' );
 		}
 
+		// The context left the bad state out, so the price stands; the buyer still learns why.
+		if ( $this->fields->collectsAddress() && null === $this->billingState( $request ) ) {
+			$notices          = isset( $quote['notices'] ) && is_array( $quote['notices'] ) ? $quote['notices'] : array();
+			$notices[]        = __( 'Choose a state from the list.', 'releasecart' );
+			$quote['notices'] = $notices;
+		}
+
 		return new WP_REST_Response( $quote, 200 );
 	}
 
@@ -720,7 +727,9 @@ final class CheckoutController extends AbstractRestController {
 		$address = array();
 
 		foreach ( $parts as $key => $param ) {
-			$value = trim( (string) $request->get_param( $param ) );
+			$value = 'state' === $key
+				? (string) $this->billingState( $request )
+				: trim( (string) $request->get_param( $param ) );
 
 			if ( '' !== $value ) {
 				$address[ $key ] = $value;
@@ -728,6 +737,63 @@ final class CheckoutController extends AbstractRestController {
 		}
 
 		return $address;
+	}
+
+	/**
+	 * Get the submitted state, as its listed code when the billing country has a list.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param WP_REST_Request $request The incoming request.
+	 * @return string|null The state ('' when blank), or null when it is not on the country's list.
+	 */
+	private function billingState( WP_REST_Request $request ): ?string {
+		$state   = trim( (string) $request->get_param( 'billing_state' ) );
+		$country = $this->fields->collectCountry() ? $this->billingCountry( $request ) : '';
+
+		if ( '' === $state || array() === Countries::regions( $country ) ) {
+			return $state;
+		}
+
+		return Countries::regionCode( $country, $state );
+	}
+
+	/**
+	 * Refuse a state that is not on the billing country's list, or a blank one when the address is required.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param WP_REST_Request $request The incoming request.
+	 * @return WP_Error|null The 400 envelope, or null when the state is fine.
+	 */
+	private function stateError( WP_REST_Request $request ): ?WP_Error {
+		if ( ! $this->fields->collectsAddress() ) {
+			return null;
+		}
+
+		$state = $this->billingState( $request );
+
+		if ( null === $state ) {
+			$message = __( 'Choose a state from the list.', 'releasecart' );
+		} elseif ( '' === $state && $this->fields->addressRequired() && $this->billingCountryHasRegions( $request ) ) {
+			$message = __( 'Choose a state.', 'releasecart' );
+		} else {
+			return null;
+		}
+
+		return $this->error( 'releasecart_invalid_state', $message, 400, array( 'errors' => array( $message ) ) );
+	}
+
+	/**
+	 * Whether the collected billing country has a state list.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param WP_REST_Request $request The incoming request.
+	 * @return bool
+	 */
+	private function billingCountryHasRegions( WP_REST_Request $request ): bool {
+		return $this->fields->collectCountry() && array() !== Countries::regions( $this->billingCountry( $request ) );
 	}
 
 	/**
@@ -795,7 +861,7 @@ final class CheckoutController extends AbstractRestController {
 			}
 		}
 
-		return null;
+		return $this->stateError( $request );
 	}
 
 	/**

@@ -90,8 +90,8 @@ export function withQuery( path, query ) {
  * REST and network errors use the same shape.
  *
  * @param {*} error The raw rejected value.
- * @return {{code: string, message: string, status: number, errors: (Object|null)}}
- *         The normalized error.
+ * @return {{code: string, message: string, status: number, errors: (Object|null), fields?: Object}}
+ *         The normalized error. `fields` holds a message per refused field, when the server sends one.
  */
 export function normalizeError( error ) {
 	if ( ! error || typeof error !== 'object' ) {
@@ -106,8 +106,7 @@ export function normalizeError( error ) {
 	}
 
 	const data = error.data && typeof error.data === 'object' ? error.data : {};
-
-	return {
+	const normalized = {
 		code: typeof error.code === 'string' ? error.code : 'error',
 		message:
 			typeof error.message === 'string' && error.message !== ''
@@ -116,6 +115,12 @@ export function normalizeError( error ) {
 		status: typeof data.status === 'number' ? data.status : 0,
 		errors: data.errors || null,
 	};
+
+	if ( data.fields && typeof data.fields === 'object' ) {
+		normalized.fields = data.fields;
+	}
+
+	return normalized;
 }
 
 /**

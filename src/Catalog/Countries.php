@@ -21,6 +21,13 @@ defined( 'ABSPATH' ) || exit;
 final class Countries {
 
 	/**
+	 * Region lists already translated, by locale.
+	 *
+	 * @var array<string, array<string, array<string, string>>>
+	 */
+	private static array $regionCache = array();
+
+	/**
 	 * Return all countries as a code => name map, sorted by name.
 	 *
 	 * @since 1.0.0
@@ -81,6 +88,165 @@ final class Countries {
 		$all  = self::all();
 
 		return $all[ $code ] ?? null;
+	}
+
+	/**
+	 * Get a country's states or regions as a code => name map, sorted by name.
+	 *
+	 * Only countries whose checkout State field is a list have one.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $country ISO 3166-1 alpha-2 code.
+	 * @return array<string, string> Region code to translated name, empty when the country has no list.
+	 */
+	public static function regions( string $country ): array {
+		$lists = self::regionLists();
+
+		return $lists[ strtoupper( trim( $country ) ) ] ?? array();
+	}
+
+	/**
+	 * Get every region list, keyed by country code.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return array<string, array<string, string>>
+	 */
+	public static function allRegions(): array {
+		return self::regionLists();
+	}
+
+	/**
+	 * Get the translated name of a listed region code.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $country ISO 3166-1 alpha-2 code.
+	 * @param string $code    Region code, in any letter case.
+	 * @return string|null The name, or null when the code is not on the country's list.
+	 */
+	public static function regionName( string $country, string $code ): ?string {
+		$regions = self::regions( $country );
+
+		return $regions[ strtoupper( trim( $code ) ) ] ?? null;
+	}
+
+	/**
+	 * Resolve a region code or name, in any letter case, to its listed code.
+	 *
+	 * A request to the checkout route may send the name, so the name counts too.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $country ISO 3166-1 alpha-2 code.
+	 * @param string $value   A region code or name.
+	 * @return string|null The code, or null when the value is not on the country's list.
+	 */
+	public static function regionCode( string $country, string $value ): ?string {
+		$value = trim( $value );
+
+		if ( '' === $value ) {
+			return null;
+		}
+
+		$regions = self::regions( $country );
+		$code    = strtoupper( $value );
+
+		if ( isset( $regions[ $code ] ) ) {
+			return $code;
+		}
+
+		$wanted = self::lower( $value );
+
+		foreach ( $regions as $listed => $name ) {
+			if ( self::lower( $name ) === $wanted ) {
+				return $listed;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Lower-case a name, multibyte-safe when mbstring is loaded.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $value The text.
+	 * @return string
+	 */
+	private static function lower( string $value ): string {
+		return function_exists( 'mb_strtolower' ) ? mb_strtolower( $value, 'UTF-8' ) : strtolower( $value );
+	}
+
+	/**
+	 * The region lists, each sorted by translated name.
+	 *
+	 * Built once per locale, since an orders export looks up a name for each row.
+	 * The key is the locale WordPress loads translations for (the user's in the admin).
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return array<string, array<string, string>>
+	 */
+	private static function regionLists(): array {
+		$locale = function_exists( 'determine_locale' ) ? (string) determine_locale() : '';
+
+		if ( isset( self::$regionCache[ $locale ] ) ) {
+			return self::$regionCache[ $locale ];
+		}
+
+		// India: WooCommerce's codes, less its pre-2020 DD and DN.
+		$lists = array(
+			'IN' => array(
+				'AN' => __( 'Andaman and Nicobar Islands', 'releasecart' ),
+				'AP' => __( 'Andhra Pradesh', 'releasecart' ),
+				'AR' => __( 'Arunachal Pradesh', 'releasecart' ),
+				'AS' => __( 'Assam', 'releasecart' ),
+				'BR' => __( 'Bihar', 'releasecart' ),
+				'CH' => __( 'Chandigarh', 'releasecart' ),
+				'CT' => __( 'Chhattisgarh', 'releasecart' ),
+				'DH' => __( 'Dadra and Nagar Haveli and Daman and Diu', 'releasecart' ),
+				'DL' => __( 'Delhi', 'releasecart' ),
+				'GA' => __( 'Goa', 'releasecart' ),
+				'GJ' => __( 'Gujarat', 'releasecart' ),
+				'HP' => __( 'Himachal Pradesh', 'releasecart' ),
+				'HR' => __( 'Haryana', 'releasecart' ),
+				'JH' => __( 'Jharkhand', 'releasecart' ),
+				'JK' => __( 'Jammu and Kashmir', 'releasecart' ),
+				'KA' => __( 'Karnataka', 'releasecart' ),
+				'KL' => __( 'Kerala', 'releasecart' ),
+				'LA' => __( 'Ladakh', 'releasecart' ),
+				'LD' => __( 'Lakshadweep', 'releasecart' ),
+				'MH' => __( 'Maharashtra', 'releasecart' ),
+				'ML' => __( 'Meghalaya', 'releasecart' ),
+				'MN' => __( 'Manipur', 'releasecart' ),
+				'MP' => __( 'Madhya Pradesh', 'releasecart' ),
+				'MZ' => __( 'Mizoram', 'releasecart' ),
+				'NL' => __( 'Nagaland', 'releasecart' ),
+				'OD' => __( 'Odisha', 'releasecart' ),
+				'PB' => __( 'Punjab', 'releasecart' ),
+				'PY' => __( 'Puducherry', 'releasecart' ),
+				'RJ' => __( 'Rajasthan', 'releasecart' ),
+				'SK' => __( 'Sikkim', 'releasecart' ),
+				'TN' => __( 'Tamil Nadu', 'releasecart' ),
+				'TR' => __( 'Tripura', 'releasecart' ),
+				'TS' => __( 'Telangana', 'releasecart' ),
+				'UK' => __( 'Uttarakhand', 'releasecart' ),
+				'UP' => __( 'Uttar Pradesh', 'releasecart' ),
+				'WB' => __( 'West Bengal', 'releasecart' ),
+			),
+		);
+
+		foreach ( $lists as $country => $regions ) {
+			asort( $regions, SORT_LOCALE_STRING );
+			$lists[ $country ] = $regions;
+		}
+
+		self::$regionCache[ $locale ] = $lists;
+
+		return $lists;
 	}
 
 	/**

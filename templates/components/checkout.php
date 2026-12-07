@@ -49,17 +49,80 @@ defined( 'ABSPATH' ) || exit;
 		<?php endif; ?>
 
 		<?php if ( 'confirmation' === $data['state'] ) : ?>
+			<?php
+			$releasecart_return    = (string) ( $data['return_state'] ?? 'confirming' );
+			$releasecart_can_retry = ! empty( $data['can_retry'] );
+			$releasecart_headings  = array(
+				'thanks' => __( 'Thank you for your purchase!', 'releasecart' ),
+				'failed' => __( 'Your payment was not completed', 'releasecart' ),
+				'closed' => __( 'This payment was cancelled', 'releasecart' ),
+			);
+			$releasecart_lines     = array(
+				'confirming' => __( 'We are confirming your payment. This page will update in a moment.', 'releasecart' ),
+				'confirmed'  => __( 'Payment confirmed! Your receipt and any license keys are on their way to your inbox.', 'releasecart' ),
+				'processing' => __( 'Your payment is processing. Some payment methods take a few days. We will email your receipt and license keys when the payment is confirmed.', 'releasecart' ),
+				'awaiting'   => __( 'We are waiting for your payment. Pay with the instructions Stripe gave you. We will email your receipt and license keys when the payment arrives.', 'releasecart' ),
+				'timeout'    => __( 'Your payment is still being confirmed. We will email your receipt and license keys when it is.', 'releasecart' ),
+				'retry'      => __( 'Please try again or choose a different payment method.', 'releasecart' ),
+				'again'      => __( 'To buy these items, add them to your cart again and check out.', 'releasecart' ),
+				'refunded'   => __( 'This order was refunded.', 'releasecart' ),
+				'not_found'  => __( 'We could not find this order.', 'releasecart' ),
+			);
+			$releasecart_heading   = array(
+				'confirming' => $releasecart_headings['thanks'],
+				'confirmed'  => $releasecart_headings['thanks'],
+				'failed'     => $releasecart_headings['failed'],
+				'closed'     => $releasecart_headings['closed'],
+			)[ $releasecart_return ] ?? '';
+			$releasecart_line      = array(
+				'confirming' => $releasecart_lines['confirming'],
+				'confirmed'  => $releasecart_lines['confirmed'],
+				// The script swaps in the retry line once the payment form has mounted.
+				'failed'     => $releasecart_lines['again'],
+				'closed'     => $releasecart_lines['again'],
+				'refunded'   => $releasecart_lines['refunded'],
+				'not_found'  => $releasecart_lines['not_found'],
+			)[ $releasecart_return ] ?? $releasecart_lines['confirming'];
+			$releasecart_settled   = in_array( $releasecart_return, array( 'confirmed', 'refunded', 'not_found' ), true );
+			$releasecart_show_shop = in_array( $releasecart_return, array( 'failed', 'closed' ), true );
+			?>
 			<div
 				class="releasecart-checkout__confirmation releasecart-card"
-				role="status"
-				aria-live="polite"
-				data-order-uuid="<?php echo esc_attr( $data['order_uuid'] ); ?>"
-				data-msg-confirmed="<?php esc_attr_e( 'Payment confirmed! Your receipt and any license keys are on their way to your inbox.', 'releasecart' ); ?>"
+				data-return-state="<?php echo esc_attr( $releasecart_return ); ?>"
+				<?php if ( '' !== ( $data['order_uuid'] ?? '' ) ) : ?>
+					data-order-uuid="<?php echo esc_attr( $data['order_uuid'] ); ?>"
+				<?php endif; ?>
+				<?php if ( '' !== ( $data['redirect_status'] ?? '' ) ) : ?>
+					data-redirect-status="<?php echo esc_attr( $data['redirect_status'] ); ?>"
+				<?php endif; ?>
+				<?php if ( '' !== ( $data['client_secret'] ?? '' ) ) : ?>
+					data-client-secret="<?php echo esc_attr( $data['client_secret'] ); ?>"
+					data-publishable-key="<?php echo esc_attr( $data['publishable_key'] ); ?>"
+				<?php endif; ?>
+				data-heading-thanks="<?php echo esc_attr( $releasecart_headings['thanks'] ); ?>"
+				data-heading-failed="<?php echo esc_attr( $releasecart_headings['failed'] ); ?>"
+				data-heading-closed="<?php echo esc_attr( $releasecart_headings['closed'] ); ?>"
+				<?php foreach ( array( 'confirming', 'confirmed', 'processing', 'awaiting', 'timeout', 'retry', 'again' ) as $releasecart_line_key ) : ?>
+					data-msg-<?php echo esc_attr( $releasecart_line_key ); ?>="<?php echo esc_attr( $releasecart_lines[ $releasecart_line_key ] ); ?>"
+				<?php endforeach; ?>
+				data-msg-error="<?php esc_attr_e( 'Something went wrong. Please check your details and try again.', 'releasecart' ); ?>"
 			>
-				<h3><?php esc_html_e( 'Thank you for your purchase!', 'releasecart' ); ?></h3>
-				<p class="releasecart-checkout__confirmation-status">
-					<?php esc_html_e( 'We are confirming your payment. This page will update in a moment, and your receipt is on its way to your inbox.', 'releasecart' ); ?>
-				</p>
+				<div class="releasecart-checkout__confirmation-message" role="status" aria-live="polite">
+					<h3 class="releasecart-checkout__confirmation-heading"<?php echo '' === $releasecart_heading ? ' hidden' : ''; ?>><?php echo esc_html( $releasecart_heading ); ?></h3>
+					<p class="releasecart-checkout__confirmation-status"><?php echo esc_html( $releasecart_line ); ?></p>
+				</div>
+				<?php if ( ! $releasecart_settled ) : ?>
+					<p class="releasecart-checkout__return-store"<?php echo $releasecart_show_shop ? '' : ' hidden'; ?>>
+						<a class="releasecart-button" href="<?php echo esc_url( (string) ( $data['store_url'] ?? '' ) ); ?>"><?php esc_html_e( 'Go to the store', 'releasecart' ); ?></a>
+					</p>
+				<?php endif; ?>
+				<?php if ( $releasecart_can_retry ) : ?>
+					<form class="releasecart-checkout__retry" hidden>
+						<div class="releasecart-checkout__payment releasecart-checkout__retry-payment"></div>
+						<div class="releasecart-checkout__errors" role="alert" aria-live="assertive"></div>
+						<button type="submit" class="releasecart-checkout__retry-submit releasecart-button releasecart-button--primary"><?php echo esc_html( (string) ( $data['button_text'] ?? '' ) ); ?></button>
+					</form>
+				<?php endif; ?>
 			</div>
 		<?php elseif ( 'empty' === $data['state'] ) : ?>
 			<p class="releasecart-checkout__empty"><?php esc_html_e( 'Your cart is empty.', 'releasecart' ); ?></p>

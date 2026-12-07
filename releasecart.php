@@ -1,9 +1,9 @@
 <?php
 /**
  * Plugin Name:       ReleaseCart
- * Plugin URI:        https://github.com/drplugin-projects/releasecart
+ * Plugin URI:        https://drplugin.com/plugins/releasecart-pro
  * Description:       Sell digital products with licensing, updates, and Stripe payments, right from WordPress.
- * Version:           1.0.1
+ * Version:           1.1.0
  * Requires at least: 6.9
  * Requires PHP:      8.1
  * Author:            DrPlugin
@@ -24,7 +24,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 }
 
 // Keep RELEASECART_VERSION equal to the plugin header version.
-define( 'RELEASECART_VERSION', '1.0.1' );
+define( 'RELEASECART_VERSION', '1.1.0' );
 define( 'RELEASECART_FILE', __FILE__ );
 define( 'RELEASECART_PATH', plugin_dir_path( __FILE__ ) );
 define( 'RELEASECART_URL', plugin_dir_url( __FILE__ ) );
@@ -32,7 +32,7 @@ define( 'RELEASECART_URL', plugin_dir_url( __FILE__ ) );
 /*
  * Keep this equal to the highest migration version.
  */
-define( 'RELEASECART_DB_VERSION', 4 );
+define( 'RELEASECART_DB_VERSION', 10 );
 
 /**
  * Autoload ReleaseCart classes.
@@ -106,6 +106,7 @@ function releasecart(): \DrPlugin\WP\ReleaseCart\Core\Plugin {
 				new \DrPlugin\WP\ReleaseCart\Frontend\FrontendServiceProvider(),
 				new \DrPlugin\WP\ReleaseCart\REST\RestServiceProvider(),
 				new \DrPlugin\WP\ReleaseCart\Admin\AdminServiceProvider(),
+				new \DrPlugin\WP\ReleaseCart\Onboarding\OnboardingServiceProvider(),
 				new \DrPlugin\WP\ReleaseCart\Upsell\UpsellServiceProvider(),
 			)
 		);

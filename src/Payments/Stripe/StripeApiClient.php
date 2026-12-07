@@ -40,6 +40,15 @@ class StripeApiClient {
 	public const API_VERSION = '2026-10-28.endive';
 
 	/**
+	 * Start of an exception message that carries Stripe's own error message.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var string
+	 */
+	public const ERROR_PREFIX = 'Stripe error: ';
+
+	/**
 	 * Send a Stripe request and decode its JSON response.
 	 *
 	 * Never include the secret key in an exception.
@@ -72,7 +81,7 @@ class StripeApiClient {
 			'timeout' => 30,
 		);
 
-		if ( 'GET' === $method ) {
+		if ( 'GET' === $method || 'DELETE' === $method ) {
 			if ( array() !== $params ) {
 				$url = add_query_arg( $params, $url );
 			}
@@ -139,6 +148,20 @@ class StripeApiClient {
 	}
 
 	/**
+	 * Send a DELETE request.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $secretKey Stripe secret key.
+	 * @param string $path      API path.
+	 * @return array Decoded response body.
+	 * @throws GatewayRequestException When the request fails.
+	 */
+	public function delete( string $secretKey, string $path ): array {
+		return $this->request( $secretKey, 'DELETE', $path );
+	}
+
+	/**
 	 * Build an exception from a Stripe error response.
 	 *
 	 * @since 1.0.0
@@ -151,12 +174,13 @@ class StripeApiClient {
 		$envelope = ( isset( $decoded['error'] ) && is_array( $decoded['error'] ) ) ? $decoded['error'] : array();
 
 		$message = ( isset( $envelope['message'] ) && is_string( $envelope['message'] ) )
-			? 'Stripe error: ' . $envelope['message']
+			? self::ERROR_PREFIX . $envelope['message']
 			: sprintf( 'Stripe returned HTTP %d with no error message.', $status );
 
 		// Prefer Stripe's specific error code.
-		$code = $envelope['code'] ?? $envelope['type'] ?? null;
+		$code  = $envelope['code'] ?? $envelope['type'] ?? null;
+		$param = $envelope['param'] ?? null;
 
-		return new GatewayRequestException( $message, is_string( $code ) ? $code : null, $status );
+		return new GatewayRequestException( $message, is_string( $code ) ? $code : null, $status, is_string( $param ) ? $param : null );
 	}
 }

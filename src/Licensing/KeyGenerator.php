@@ -22,20 +22,13 @@ defined( 'ABSPATH' ) || exit;
 class KeyGenerator {
 
 	/**
-	 * Maximum accepted key length.
-	 *
-	 * @var int
-	 */
-	private const MAX_KEY_LENGTH = 35;
-
-	/**
 	 * Generate and validate one license key.
 	 *
 	 * @since 1.0.0
 	 *
-	 * @return string A license key of at most 35 characters.
+	 * @return string A license key of at most 64 characters.
 	 *
-	 * @throws LicenseValidationException When a filter empties the key or makes it longer than 35 characters.
+	 * @throws LicenseValidationException When a filter empties the key or makes it longer than 64 characters.
 	 */
 	public function generate(): string {
 		// Use 128 bits of random data.
@@ -47,9 +40,10 @@ class KeyGenerator {
 		/**
 		 * Filters a generated license key.
 		 *
-		 * The result must fit the `license_key` CHAR(35) column.
+		 * The result must fit the `license_key` column: 64 characters at most.
 		 *
 		 * @since 1.0.0
+		 * @since 1.1.0 Keys may be up to 64 characters.
 		 *
 		 * @param string $key The default grouped-hex key (35 characters).
 		 */
@@ -62,9 +56,12 @@ class KeyGenerator {
 			throw new LicenseValidationException( __( 'A license key cannot be empty.', 'releasecart' ) );
 		}
 
-		if ( strlen( $key ) > self::MAX_KEY_LENGTH ) {
+		if ( strlen( $key ) > License::MAX_KEY_LENGTH ) {
+			/* translators: %d: the longest license key allowed, in characters. */
+			$message = sprintf( __( 'A license key cannot be longer than %d characters.', 'releasecart' ), License::MAX_KEY_LENGTH );
+
 			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
-			throw new LicenseValidationException( __( 'A license key cannot be longer than 35 characters.', 'releasecart' ) );
+			throw new LicenseValidationException( $message );
 		}
 
 		return $key;

@@ -13,6 +13,7 @@ namespace DrPlugin\WP\ReleaseCart\Discounts;
 defined( 'ABSPATH' ) || exit;
 
 use DrPlugin\WP\ReleaseCart\Customers\Customer;
+use DrPlugin\WP\ReleaseCart\Discounts\Fields\DiscountFieldRegistry;
 use DrPlugin\WP\ReleaseCart\Orders\OrderRepository;
 
 /**
@@ -47,17 +48,27 @@ class DiscountService {
 	private DiscountCalculator $calculator;
 
 	/**
+	 * Cleans the settings values a write sends.
+	 *
+	 * @var DiscountFieldRegistry
+	 */
+	private DiscountFieldRegistry $fields;
+
+	/**
 	 * Wire the service with its repositories.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes `$fields`.
 	 *
-	 * @param DiscountRepository $repository Reads and writes discounts.
-	 * @param OrderRepository    $orders     The orders repository (once-per-customer lookups).
+	 * @param DiscountRepository         $repository Reads and writes discounts.
+	 * @param OrderRepository            $orders     The orders repository (once-per-customer lookups).
+	 * @param DiscountFieldRegistry|null $fields     The registered discount fields, or null for the default registry.
 	 */
-	public function __construct( DiscountRepository $repository, OrderRepository $orders ) {
+	public function __construct( DiscountRepository $repository, OrderRepository $orders, ?DiscountFieldRegistry $fields = null ) {
 		$this->repository = $repository;
 		$this->orders     = $orders;
 		$this->calculator = new DiscountCalculator();
+		$this->fields     = $fields ?? new DiscountFieldRegistry();
 	}
 
 	/**
@@ -371,8 +382,31 @@ class DiscountService {
 			null !== $existing ? $existing->updatedAt() : null,
 			$auto,
 			$scope,
-			$this->merge( $data, 'category_ids', $existing, static fn ( Discount $d ): ?array => $d->categoryIds(), null, array( $this, 'nullableIntList' ) )
+			$this->merge( $data, 'category_ids', $existing, static fn ( Discount $d ): ?array => $d->categoryIds(), null, array( $this, 'nullableIntList' ) ),
+			$this->resolveSettings( $data, $existing )
 		);
+	}
+
+	/**
+	 * Merge the sent, cleaned settings over the stored ones.
+	 *
+	 * A stored value whose field is not registered now is kept, so an edit made
+	 * while an add-on is off does not lose what it saved.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param array<string, mixed> $data     The input.
+	 * @param Discount|null        $existing The discount being updated, or null.
+	 * @return array<string, mixed> The settings to store.
+	 */
+	private function resolveSettings( array $data, ?Discount $existing ): array {
+		$settings = null !== $existing ? $existing->settings() : array();
+
+		if ( isset( $data['settings'] ) && is_array( $data['settings'] ) ) {
+			$settings = array_merge( $settings, $this->fields->sanitize( $data['settings'] ) );
+		}
+
+		return $settings;
 	}
 
 	/**

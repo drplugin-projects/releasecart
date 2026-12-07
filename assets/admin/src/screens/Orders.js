@@ -24,6 +24,7 @@ import SortableHeader, {
 } from '../components/SortableHeader';
 import StatusBadge from '../components/StatusBadge';
 import { formatMinor } from '../utils/currency';
+import { buyerName } from '../utils/fullName';
 import {
 	formatOrderDate,
 	orderProductSummary,
@@ -118,9 +119,7 @@ function OrderRow( { order, canEditUsers } ) {
 		? 'releasecart-order-row releasecart-order-row--refund'
 		: 'releasecart-order-row';
 
-	// The name if the customer record carries one, else the email the order was
-	// placed with, which every order has.
-	const buyer = order.customer_name || order.email;
+	const buyer = buyerName( order );
 
 	return (
 		<tr className={ className }>

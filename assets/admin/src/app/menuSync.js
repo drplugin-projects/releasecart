@@ -102,6 +102,34 @@ export function syncAdminMenu() {
 }
 
 /**
+ * Take this page's submenu entry for a hash out of the sidebar.
+ *
+ * The server leaves it out from the next page load. This keeps the open page in
+ * step until then.
+ *
+ * @param {string} hash The entry's hash, leading `#` included.
+ * @return {void}
+ */
+export function removeSubmenuEntry( hash ) {
+	const menu = document.getElementById( 'adminmenu' );
+	if ( ! menu ) {
+		return;
+	}
+
+	const here = pageKey( window.location.href );
+
+	menu.querySelectorAll( '.wp-submenu a[href]' ).forEach( ( link ) => {
+		const href = link.getAttribute( 'href' ) || '';
+		if ( pageKey( href ) !== here || hashOf( href ) !== hash ) {
+			return;
+		}
+
+		const item = link.closest( 'li' );
+		( item || link ).remove();
+	} );
+}
+
+/**
  * Start syncing the sidebar: once now, then on every hash change.
  *
  * @return {Function} A teardown that stops listening.

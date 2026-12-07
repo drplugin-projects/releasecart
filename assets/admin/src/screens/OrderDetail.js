@@ -8,7 +8,7 @@
  * External dependencies
  */
 import { useState } from '@wordpress/element';
-import { __, _x, sprintf } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { Button, Modal, Notice, TextControl } from '@wordpress/components';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -20,6 +20,7 @@ import { useOrderDetailActions } from '../app/orderDetailActions';
 import ScreenHeader from '../components/ScreenHeader';
 import { SkeletonForm } from '../components/Skeleton';
 import StatusBadge from '../components/StatusBadge';
+import { formatFullName } from '../utils/fullName';
 import { joinList } from '../utils/list';
 import { firstReadPending } from '../utils/listState';
 import { formatMinor, decimalToMinor, minorToDecimal } from '../utils/currency';
@@ -165,11 +166,12 @@ function formatBillingAddress( address ) {
 		return '';
 	}
 
+	// The server adds state_name for a state on the country's list.
 	const parts = [
 		address.address_1,
 		address.address_2,
 		address.city,
-		address.state,
+		address.state_name || address.state,
 		address.postcode,
 	];
 
@@ -177,28 +179,6 @@ function formatBillingAddress( address ) {
 		parts.filter(
 			( part ) => 'string' === typeof part && '' !== part.trim()
 		)
-	);
-}
-
-/**
- * Join the first and last name typed at checkout.
- *
- * @param {Object} order The order detail response.
- * @return {string} The full name, one part alone, or an empty string.
- */
-function checkoutName( order ) {
-	const first = order.first_name || '';
-	const last = order.last_name || '';
-
-	if ( ! first || ! last ) {
-		return first || last;
-	}
-
-	return sprintf(
-		/* translators: 1: first name, 2: last name. */
-		_x( '%1$s %2$s', 'full name', 'releasecart' ),
-		first,
-		last
 	);
 }
 
@@ -428,7 +408,7 @@ export default function OrderDetail( { params, boot } ) {
 
 	const order = query.data;
 	const items = Array.isArray( order.items ) ? order.items : [];
-	const nameAtCheckout = checkoutName( order );
+	const nameAtCheckout = formatFullName( order.first_name, order.last_name );
 	const canRefund =
 		order.status === 'completed' || order.status === 'partially_refunded';
 

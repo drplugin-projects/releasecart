@@ -22,7 +22,7 @@ This repository holds the source of the free plugin. To install it, use [Release
 - 20 blocks with matching shortcodes, five block patterns and ten Elementor widgets
 - Personal data export and erasure through the WordPress privacy tools
 
-[ReleaseCart Pro](https://drplugin.com/plugins/releasecart) is a separate paid plugin. It adds subscriptions, PayPal, EU and UK VAT on one-time sales, PDF invoices, an affiliate program and imports from other stores.
+[ReleaseCart Pro](https://drplugin.com/plugins/releasecart-pro) is a separate paid plugin. It adds PayPal, Mollie, Razorpay and Authorize.net, subscriptions, EU and UK VAT, GST for sellers in India, PDF invoices and credit notes, an affiliate program and imports from other stores, Lemon Squeezy included.
 
 ## Requirements
 

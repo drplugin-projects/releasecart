@@ -183,6 +183,45 @@ export function partitionByGateway( fields ) {
 }
 
 /**
+ * Split fields into runs: plain fields that follow each other share a run, and
+ * the fields of one disclosure sit together where the first of them appears.
+ *
+ * @since 1.1.0
+ *
+ * @param {Array<{disclosure?: string}>} fields The fields, in served order.
+ * @return {Array<{disclosure: ?string, fields: Array}>} The runs, in order.
+ */
+export function runsByDisclosure( fields ) {
+	const all = Array.isArray( fields ) ? fields : [];
+	const runs = [];
+	// A bare object, as in runsByGroup().
+	const byLabel = Object.create( null );
+
+	all.forEach( ( field ) => {
+		const label =
+			field && field.disclosure ? String( field.disclosure ) : null;
+
+		if ( null === label ) {
+			const last = runs[ runs.length - 1 ];
+			if ( last && null === last.disclosure ) {
+				last.fields.push( field );
+			} else {
+				runs.push( { disclosure: null, fields: [ field ] } );
+			}
+			return;
+		}
+
+		if ( ! byLabel[ label ] ) {
+			byLabel[ label ] = { disclosure: label, fields: [] };
+			runs.push( byLabel[ label ] );
+		}
+		byLabel[ label ].fields.push( field );
+	} );
+
+	return runs;
+}
+
+/**
  * Build field groups in first-appearance order.
  *
  * @param {Array<{group?: string}>} fields The fields, in served order.

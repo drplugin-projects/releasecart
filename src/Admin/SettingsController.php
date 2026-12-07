@@ -16,6 +16,7 @@ use DrPlugin\WP\ReleaseCart\Frontend\Appearance;
 use DrPlugin\WP\ReleaseCart\Payments\PaymentException;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeAccountLookup;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeSettings;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookManager;
 use DrPlugin\WP\ReleaseCart\REST\AbstractRestController;
 use DrPlugin\WP\ReleaseCart\Util\CryptoException;
 use DrPlugin\WP\ReleaseCart\Webhooks\WebhookEndpoints;
@@ -246,6 +247,9 @@ final class SettingsController extends AbstractRestController {
 			}
 
 			if ( array() !== $optionWrites ) {
+				// Guided Stripe setup keeps state in this option too; write onto what the database holds now.
+				$this->stripe->forgetCachedReads();
+
 				$settings = get_option( self::OPTION );
 				$settings = is_array( $settings ) ? $settings : array();
 				foreach ( $optionWrites as $path => $value ) {
@@ -268,6 +272,12 @@ final class SettingsController extends AbstractRestController {
 		}
 		foreach ( $keyModes['clears'] as $mode ) {
 			$this->stripe->clearAccountCountry( $mode );
+			$this->stripe->clearAccount( $mode );
+		}
+		// A key for another account makes the cached endpoint check and the sync pause wrong.
+		foreach ( array_merge( $keyModes['sets'], $keyModes['clears'] ) as $mode ) {
+			delete_transient( StripeWebhookManager::CHECK_TRANSIENT . $mode );
+			delete_transient( StripeWebhookManager::SYNC_WAIT_TRANSIENT . $mode );
 		}
 
 		return new WP_REST_Response( $this->settingsPayload(), 200 );

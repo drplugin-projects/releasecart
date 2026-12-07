@@ -598,6 +598,51 @@ class LicenseRepository {
 	}
 
 	/**
+	 * Set the activation count to the license's active, non-local activations.
+	 *
+	 * For a repair after activations were written without claiming slots. The row is
+	 * written only when the count changes, so `updated_at` stays put otherwise.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param int $licenseId The license id.
+	 * @return int The stored count after the recount, or 0 when no license has the id.
+	 *
+	 * @throws LicensePersistenceException When the write or the read faults at the database.
+	 */
+	public function recountActivations( int $licenseId ): int {
+		$wpdb        = $this->wpdb;
+		$activations = Schema::tableName( $wpdb, 'activations' );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
+		$affected = $wpdb->query(
+			$wpdb->prepare(
+				"UPDATE %i SET activation_count = (SELECT COUNT(*) FROM %i WHERE license_id = %d AND status = 'active' AND is_local = 0), updated_at = %s" .
+				" WHERE id = %d AND activation_count <> (SELECT COUNT(*) FROM %i WHERE license_id = %d AND status = 'active' AND is_local = 0)",
+				$this->table(),
+				$activations,
+				$licenseId,
+				gmdate( 'Y-m-d H:i:s' ),
+				$licenseId,
+				$activations,
+				$licenseId
+			)
+		);
+
+		if ( false === $affected ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+			throw new LicensePersistenceException( 'Failed to recount activations: ' . $this->wpdb->last_error );
+		}
+
+		$this->forgetById( $licenseId );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
+		$count = $this->getVarOrFail( fn () => $wpdb->get_var( $wpdb->prepare( 'SELECT activation_count FROM %i WHERE id = %d', $this->table(), $licenseId ) ) );
+
+		return null === $count ? 0 : (int) $count;
+	}
+
+	/**
 	 * Load active licenses due for expiry.
 	 *
 	 * @since 1.0.0

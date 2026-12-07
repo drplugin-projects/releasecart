@@ -10,6 +10,7 @@
  * External dependencies
  */
 import {
+	Fragment,
 	useContext,
 	useMemo,
 	useRef,
@@ -21,15 +22,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
 	TextControl,
 	ToggleControl,
-	SelectControl,
-	ComboboxControl,
 	CheckboxControl,
 	Button,
 	Notice,
 	Modal,
 	Tooltip,
-	Dropdown,
-	ColorPicker,
 } from '@wordpress/components';
 
 /**
@@ -41,19 +38,20 @@ import { replaceHashAnnounced } from '../app/navigate';
 import { SkeletonForm, SkeletonPanel } from '../components/Skeleton';
 import { firstReadPending } from '../utils/listState';
 import { FieldRendererContext } from '../settings/fieldRenderers';
-import UpsellFeatures from '../upsell/UpsellFeatures';
+import FieldControl from '../settings/FieldControl';
+import SettingsDisclosure from '../settings/SettingsDisclosure';
+import { keyDrafts, STRIPE_STATUS_KEY } from '../settings/StripeConnection';
+import { unsavedChangesMessage } from '../app/unsavedChangesGuard';
 import {
 	groupFieldsBySection,
 	partitionByGateway,
 	gatewayLabel,
+	runsByDisclosure,
 	runsByGroup,
 	groupLabel,
 	buildPutValues,
 	webhookEventsLabel,
 	toMessages,
-	countryOptions,
-	currencyOptions,
-	pageOptions,
 } from './settings/values';
 
 /**
@@ -69,358 +67,6 @@ const SETTINGS_KEY = [ 'settings' ];
  * @type {Array<string>}
  */
 const WEBHOOKS_KEY = [ 'settings', 'webhooks' ];
-
-/**
- * Converts a page-picker value to an integer.
- *
- * @param {(string|null)} raw The selected option value.
- * @return {number} The parsed page id, or 0.
- */
-function coercePage( raw ) {
-	const parsed = parseInt( raw, 10 );
-	return Number.isNaN( parsed ) ? 0 : parsed;
-}
-
-/**
- * Renders one secret field.
- *
- * @param {Object}                                            props             Component props.
- * @param {{id: string, label: string, description?: string}} props.field       The field definition.
- * @param {{set: boolean, mask: (string|null)}}               props.served      The served secret metadata.
- * @param {(string|null|undefined)}                           props.stagedValue The staged value, if any.
- * @param {(id: string, value: (string|null)) => void}        props.onChange    Stage a value.
- * @param {(id: string) => void}                              props.onRestore   Undo a staged clear.
- * @return {Element} The secret field element.
- */
-function SecretField( { field, served, stagedValue, onChange, onRestore } ) {
-	const isSet = !! ( served && served.set );
-	const mask = served && served.mask ? served.mask : '';
-	const stagedForRemoval = stagedValue === null;
-	const typed = typeof stagedValue === 'string' ? stagedValue : '';
-
-	if ( stagedForRemoval ) {
-		return (
-			<div className="releasecart-secret-field releasecart-secret-field--removing">
-				<Notice status="warning" isDismissible={ false }>
-					{ sprintf(
-						// translators: %s is the human-readable field label.
-						__(
-							'The "%s" secret will be removed when you save.',
-							'releasecart'
-						),
-						field.label
-					) }
-				</Notice>
-				<Button variant="link" onClick={ () => onRestore( field.id ) }>
-					{ __( 'Undo', 'releasecart' ) }
-				</Button>
-			</div>
-		);
-	}
-
-	const label = isSet
-		? sprintf(
-				// translators: %s is the human-readable field label.
-				__( '%s (enter a new value to replace)', 'releasecart' ),
-				field.label
-		  )
-		: field.label;
-
-	return (
-		<div className="releasecart-secret-field">
-			<TextControl
-				__nextHasNoMarginBottom
-				__next40pxDefaultSize
-				type="password"
-				autoComplete="off"
-				label={ label }
-				help={ field.description || undefined }
-				value={ typed }
-				placeholder={ isSet ? mask : undefined }
-				onChange={ ( value ) => onChange( field.id, value ) }
-			/>
-			{ isSet && (
-				<Button
-					variant="secondary"
-					onClick={ () => onChange( field.id, null ) }
-				>
-					{ __( 'Clear', 'releasecart' ) }
-				</Button>
-			) }
-		</div>
-	);
-}
-
-/**
- * Renders a colour control. Clear stages the server's default value.
- *
- * @param {Object}                         props              Component props.
- * @param {{id: string, label: string}}    props.field        The field definition.
- * @param {*}                              props.currentValue The current value (staged when dirty, else served).
- * @param {(string|undefined)}             props.help         The field's help text.
- * @param {(id: string, value: *) => void} props.onChange     Stage a value.
- * @return {Element} The colour field element.
- */
-function ColorField( { field, currentValue, help, onChange } ) {
-	const value = typeof currentValue === 'string' ? currentValue : '';
-	const shown = value || __( 'Default', 'releasecart' );
-
-	return (
-		<div className="releasecart-field releasecart-color-field">
-			<span className="releasecart-color-field__label">
-				{ field.label }
-			</span>
-			<Dropdown
-				className="releasecart-color-field__dropdown"
-				contentClassName="releasecart-color-field__popover"
-				popoverProps={ { placement: 'bottom-start' } }
-				renderToggle={ ( { isOpen, onToggle } ) => (
-					<Button
-						variant="secondary"
-						className="releasecart-color-field__toggle"
-						aria-expanded={ isOpen }
-						aria-label={ sprintf(
-							// translators: 1: a label, 2: its value.
-							__( '%1$s: %2$s', 'releasecart' ),
-							field.label,
-							shown
-						) }
-						onClick={ onToggle }
-					>
-						<span
-							className="releasecart-color-field__swatch"
-							style={ {
-								backgroundColor: value || 'transparent',
-							} }
-							aria-hidden="true"
-						/>
-						<span className="releasecart-color-field__value">
-							{ shown }
-						</span>
-					</Button>
-				) }
-				renderContent={ () => (
-					<div className="releasecart-color-field__content">
-						<ColorPicker
-							color={ value || undefined }
-							enableAlpha={ false }
-							copyFormat="hex"
-							onChange={ ( next ) => onChange( field.id, next ) }
-						/>
-						<Button
-							variant="tertiary"
-							className="releasecart-color-field__clear"
-							onClick={ () => onChange( field.id, '' ) }
-						>
-							{ __( 'Clear', 'releasecart' ) }
-						</Button>
-					</div>
-				) }
-			/>
-			{ help && (
-				<p className="releasecart-color-field__help">{ help }</p>
-			) }
-		</div>
-	);
-}
-
-/**
- * Renders one settings control. Missing external renderers show a disabled placeholder.
- *
- * @param {Object}                         props                 Component props.
- * @param {Object}                         props.field           The field definition (id, type, label, external, ...).
- * @param {*}                              props.currentValue    The current value (staged when dirty, else served).
- * @param {(string|null|undefined)}        props.stagedValue     The staged value for secrets.
- * @param {*}                              props.served          The served value (the {set, mask} object for secrets).
- * @param {(id: string, value: *) => void} props.onChange        Stage a value for a field.
- * @param {(id: string) => void}           props.onRestoreSecret Undo a staged secret clear.
- * @param {(Function|undefined)}           props.renderer        An extension-registered renderer for this field type, if any.
- * @param {Object}                         props.catalog         The boot reference catalogs (countries, currencies, pages).
- * @param {Object}                         props.upsell          The boot upsell block (url, intro, features, linkLabel).
- * @return {Element} The field control element.
- */
-function FieldControl( {
-	field,
-	currentValue,
-	stagedValue,
-	served,
-	onChange,
-	onRestoreSecret,
-	renderer,
-	catalog,
-	upsell,
-} ) {
-	// The built-in Pro teaser: the intro line and the feature cards. It is
-	// render-only, so it is caught before the external-field placeholder below.
-	if ( field.type === 'pro_upsell' ) {
-		return (
-			<div className="releasecart-field releasecart-upsell releasecart-upsell--settings">
-				{ upsell.intro && (
-					<p className="releasecart-upsell__intro">
-						{ upsell.intro }
-					</p>
-				) }
-				<UpsellFeatures
-					features={ upsell.features }
-					url={ upsell.url }
-					linkLabel={
-						upsell.linkLabel ||
-						__( 'See ReleaseCart Pro', 'releasecart' )
-					}
-				/>
-			</div>
-		);
-	}
-
-	// An extension owns this field type: hand it the full props contract.
-	if ( renderer ) {
-		const Renderer = renderer;
-		return (
-			<Renderer
-				field={ field }
-				currentValue={ currentValue }
-				stagedValue={ stagedValue }
-				served={ served }
-				onChange={ onChange }
-				onRestoreSecret={ onRestoreSecret }
-			/>
-		);
-	}
-
-	// An extension-owned field whose renderer never loaded: show a read-only
-	// placeholder so the field is accounted for but cannot be edited or saved.
-	if ( field.external ) {
-		return (
-			<div className="releasecart-field releasecart-field--external">
-				<span className="releasecart-field__label">
-					{ field.label }
-				</span>
-				<p className="releasecart-field__external-note">
-					{ __(
-						'This setting is provided by an extension that is not loaded.',
-						'releasecart'
-					) }
-				</p>
-			</div>
-		);
-	}
-
-	if ( field.type === 'secret' ) {
-		return (
-			<SecretField
-				field={ field }
-				served={ served }
-				stagedValue={ stagedValue }
-				onChange={ onChange }
-				onRestore={ onRestoreSecret }
-			/>
-		);
-	}
-
-	const help = field.description || undefined;
-
-	switch ( field.type ) {
-		case 'color':
-			return (
-				<ColorField
-					field={ field }
-					currentValue={ currentValue }
-					help={ help }
-					onChange={ onChange }
-				/>
-			);
-		case 'toggle':
-			return (
-				<ToggleControl
-					__nextHasNoMarginBottom
-					label={ field.label }
-					help={ help }
-					checked={ !! currentValue }
-					onChange={ ( value ) => onChange( field.id, value ) }
-				/>
-			);
-		case 'select':
-			return (
-				<SelectControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					label={ field.label }
-					help={ help }
-					value={ currentValue ?? '' }
-					options={ field.options || [] }
-					onChange={ ( value ) => onChange( field.id, value ) }
-				/>
-			);
-		case 'currency':
-			return (
-				<ComboboxControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					label={ field.label }
-					help={ help }
-					value={ currentValue ?? '' }
-					options={ currencyOptions(
-						catalog.currencies,
-						currentValue
-					) }
-					onChange={ ( value ) => onChange( field.id, value ?? '' ) }
-				/>
-			);
-		case 'country':
-			return (
-				<ComboboxControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					label={ field.label }
-					help={ help }
-					value={ currentValue ?? '' }
-					options={ countryOptions(
-						catalog.countries,
-						currentValue
-					) }
-					onChange={ ( value ) => onChange( field.id, value ?? '' ) }
-				/>
-			);
-		case 'page':
-			return (
-				<ComboboxControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					label={ field.label }
-					help={ help }
-					value={ String( currentValue ?? 0 ) }
-					options={ pageOptions( catalog.pages, currentValue ) }
-					onChange={ ( value ) =>
-						onChange( field.id, coercePage( value ) )
-					}
-				/>
-			);
-		case 'email':
-			return (
-				<TextControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					type="email"
-					label={ field.label }
-					help={ help }
-					value={ currentValue ?? '' }
-					onChange={ ( value ) => onChange( field.id, value ) }
-				/>
-			);
-		default:
-			return (
-				<TextControl
-					__nextHasNoMarginBottom
-					__next40pxDefaultSize
-					type="text"
-					label={ field.label }
-					help={ help }
-					value={ currentValue ?? '' }
-					onChange={ ( value ) => onChange( field.id, value ) }
-				/>
-			);
-	}
-}
 
 /**
  * Renders the webhook table and toolbar. Deletes require confirmation.
@@ -774,6 +420,8 @@ export default function Settings( { boot, params } ) {
 	const submittedStaged = useRef( {} );
 	const [ saved, setSaved ] = useState( false );
 	const [ saveErrors, setSaveErrors ] = useState( null );
+	// Counts failed saves, so each one can open a closed disclosure again.
+	const [ saveFailures, setSaveFailures ] = useState( 0 );
 	const [ modalOpen, setModalOpen ] = useState( false );
 	const [ createdSecret, setCreatedSecret ] = useState( null );
 	const [ modalErrors, setModalErrors ] = useState( null );
@@ -900,6 +548,18 @@ export default function Settings( { boot, params } ) {
 					} )
 				);
 			}
+			// A key saved by hand changes what the Stripe panel shows.
+			if (
+				Object.keys( submittedStaged.current ).some( ( id ) =>
+					id.startsWith( 'stripe_' )
+				)
+			) {
+				invalidations.push(
+					queryClient.invalidateQueries( {
+						queryKey: STRIPE_STATUS_KEY,
+					} )
+				);
+			}
 			// Clear only saved values that did not change during the request.
 			setStaged( ( prev ) => {
 				const sent = submittedStaged.current;
@@ -920,6 +580,7 @@ export default function Settings( { boot, params } ) {
 		onError: ( error ) => {
 			setSaved( false );
 			setSaveErrors( toMessages( error ) );
+			setSaveFailures( ( count ) => count + 1 );
 		},
 	} );
 
@@ -990,6 +651,17 @@ export default function Settings( { boot, params } ) {
 	};
 
 	/**
+	 * Whether a tab move may drop values typed in a panel: Stripe's keys, or an
+	 * extension's through `registerSettingsDraft`. The screen's own staged edits
+	 * survive a tab move, so only the panel values ask.
+	 *
+	 * @return {boolean} True when it is fine to move.
+	 */
+	const leaveKeyDrafts = () =>
+		// eslint-disable-next-line no-alert
+		! keyDrafts.isDirty() || window.confirm( unsavedChangesMessage() );
+
+	/**
 	 * Close the add-endpoint modal and reset its transient state.
 	 *
 	 * @return {void}
@@ -1030,7 +702,7 @@ export default function Settings( { boot, params } ) {
 	 * @param {Array<Object>} fields The fields to render, in served order.
 	 * @return {Array<Element>} The controls and boxes.
 	 */
-	const renderFields = ( fields ) =>
+	const renderGrouped = ( fields ) =>
 		runsByGroup( fields ).map( ( run ) =>
 			null === run.group ? (
 				renderField( run.fields[ 0 ] )
@@ -1044,6 +716,38 @@ export default function Settings( { boot, params } ) {
 				</fieldset>
 			)
 		);
+
+	/**
+	 * Render a field list, with the fields of each disclosure in one closed
+	 * panel. A panel opens when a save fails while a field inside it changed.
+	 *
+	 * @param {Array<Object>} fields The fields to render, in served order.
+	 * @return {Array<Element>} The controls, boxes and panels.
+	 */
+	const renderFields = ( fields ) =>
+		runsByDisclosure( fields ).map( ( run, index ) => {
+			if ( null === run.disclosure ) {
+				return (
+					<Fragment key={ `plain:${ index }` }>
+						{ renderGrouped( run.fields ) }
+					</Fragment>
+				);
+			}
+
+			const changed = run.fields.some( ( field ) => field.id in staged );
+
+			return (
+				<SettingsDisclosure
+					key={ `disclosure:${ run.disclosure }` }
+					id={ `releasecart-disclosure-${ run.fields[ 0 ].id }` }
+					label={ run.disclosure }
+					startOpen={ changed }
+					openSignal={ changed ? saveFailures : 0 }
+				>
+					{ renderGrouped( run.fields ) }
+				</SettingsDisclosure>
+			);
+		} );
 
 	// The Webhooks tab's content: the endpoints panel with its own load gate. It
 	// only mounts when that tab is active, so it is built here and placed below.
@@ -1128,9 +832,11 @@ export default function Settings( { boot, params } ) {
 												}
 												onClick={ ( event ) => {
 													event.preventDefault();
-													replaceHashAnnounced(
-														target
-													);
+													if ( leaveKeyDrafts() ) {
+														replaceHashAnnounced(
+															target
+														);
+													}
 												} }
 											>
 												{ gatewayLabel( group ) }
@@ -1205,7 +911,11 @@ export default function Settings( { boot, params } ) {
 											}
 											onClick={ ( event ) => {
 												event.preventDefault();
-												replaceHashAnnounced( target );
+												if ( leaveKeyDrafts() ) {
+													replaceHashAnnounced(
+														target
+													);
+												}
 											} }
 										>
 											{ section.title }

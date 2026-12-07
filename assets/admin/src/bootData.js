@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS = { currency: 'USD' };
  *
  * @param {Object} [source] Explicit boot object, mainly for tests. Defaults to
  *                          `window.releaseCart` when omitted.
- * @return {{apiRoot: string, nonce: string, caps: Object, settings: Object, productFields: Object, catalog: Object, listSeparator: string, pro: boolean, admin: Object}}
+ * @return {{apiRoot: string, nonce: string, caps: Object, settings: Object, productFields: Object, discountFields: Array, catalog: Object, listSeparator: string, pro: boolean, setup: Object, admin: Object}}
  *         A fully populated, safe boot object.
  */
 export function readBootData( source ) {
@@ -48,6 +48,8 @@ export function readBootData( source ) {
 			raw.productFields && typeof raw.productFields === 'object'
 				? raw.productFields
 				: { fields: [], panels: [] },
+		// Discount fields an add-on registers. The discount editor renders them.
+		discountFields: normalizeDiscountFields( raw.discountFields ),
 		// The settings dropdowns (currency, country, page) read the reference
 		// catalogs from here so the screen needs no second fetch. Each list is
 		// normalized on its own, so a partial catalog blanks one picker rather
@@ -64,8 +66,47 @@ export function readBootData( source ) {
 		// The Pro upgrade copy and this user's dismissals. The server prints it
 		// only when Pro is absent, so the surfaces read empty defaults otherwise.
 		upsell: normalizeUpsell( raw.upsell ),
+		// The setup card and the restart link read this without a request.
+		setup: normalizeSetup( raw.setup ),
 		admin,
 	};
+}
+
+/**
+ * Keep the discount field rows the editor can render.
+ *
+ * @param {*} raw The raw `discountFields` value from the boot object.
+ * @return {Array<Object>} Rows with a string id and an options list.
+ */
+function normalizeDiscountFields( raw ) {
+	if ( ! Array.isArray( raw ) ) {
+		return [];
+	}
+
+	return raw.filter(
+		( field ) =>
+			field &&
+			typeof field === 'object' &&
+			typeof field.id === 'string' &&
+			Array.isArray( field.options )
+	);
+}
+
+/**
+ * Normalize the setup state. Anything unexpected reads as closed.
+ *
+ * @param {*} raw The raw `setup` value from the boot object.
+ * @return {{open: boolean, status: string}} The safe setup state.
+ */
+function normalizeSetup( raw ) {
+	const source = raw && typeof raw === 'object' ? raw : {};
+	const status = [ 'pending', 'skipped', 'completed' ].includes(
+		source.status
+	)
+		? source.status
+		: 'completed';
+
+	return { open: true === source.open && 'completed' !== status, status };
 }
 
 /**

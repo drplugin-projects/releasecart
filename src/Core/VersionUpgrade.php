@@ -12,6 +12,7 @@ namespace DrPlugin\WP\ReleaseCart\Core;
 // Prevent direct file access.
 defined( 'ABSPATH' ) || exit;
 
+use DrPlugin\WP\ReleaseCart\Onboarding\ExistingStoreCheck;
 use DrPlugin\WP\ReleaseCart\Storage\LocalStorage;
 
 /**
@@ -48,16 +49,26 @@ final class VersionUpgrade {
 	private string $version;
 
 	/**
+	 * The onboarding state step for stores that predate setup.
+	 *
+	 * @var ExistingStoreCheck
+	 */
+	private ExistingStoreCheck $existingStore;
+
+	/**
 	 * Wire the version check.
 	 *
 	 * @since 1.0.1
+	 * @since 1.1.0 Takes the existing store check.
 	 *
-	 * @param LocalStorage $storage Local package storage.
-	 * @param string       $version The plugin version of this code.
+	 * @param LocalStorage       $storage       Local package storage.
+	 * @param string             $version       The plugin version of this code.
+	 * @param ExistingStoreCheck $existingStore The onboarding state step for stores that predate setup.
 	 */
-	public function __construct( LocalStorage $storage, string $version ) {
-		$this->storage = $storage;
-		$this->version = $version;
+	public function __construct( LocalStorage $storage, string $version, ExistingStoreCheck $existingStore ) {
+		$this->storage       = $storage;
+		$this->version       = $version;
+		$this->existingStore = $existingStore;
 	}
 
 	/**
@@ -79,11 +90,14 @@ final class VersionUpgrade {
 	 * Run the update steps and store the plugin version.
 	 *
 	 * @since 1.0.1
+	 * @since 1.1.0 Writes the onboarding state of a store that predates setup.
 	 *
 	 * @return void
 	 */
 	public function upgrade(): void {
 		$this->storage->removeLegacyWebConfig();
+
+		$this->existingStore->run();
 
 		update_option( self::VERSION_OPTION, $this->version, true );
 	}

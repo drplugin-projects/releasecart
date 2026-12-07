@@ -36,13 +36,37 @@ class StripeEventHandlers {
 	 * @param RefundCoordinator $refunds    The gateway/ledger refund coordinator.
 	 * @param StripeRefunds     $refundList Reads a charge's refunds from Stripe.
 	 * @param Logger            $logger     The audit logger.
+	 * @param StripeSettings    $settings   The active mode. Since 1.1.0.
 	 */
 	public function __construct(
 		private readonly OrderService $orders,
 		private readonly RefundCoordinator $refunds,
 		private readonly StripeRefunds $refundList,
-		private readonly Logger $logger
+		private readonly Logger $logger,
+		private readonly StripeSettings $settings
 	) {
+	}
+
+	/**
+	 * Whether the event is a test-mode event reaching a live store.
+	 *
+	 * Either mode's signing secret verifies, so whoever holds the test key
+	 * could otherwise name a live order in a test payment's metadata. A body
+	 * without livemode counts as test.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param GatewayEvent $event The verified event.
+	 * @return bool
+	 */
+	private function isTestEventOnLiveStore( GatewayEvent $event ): bool {
+		if ( 'live' !== $this->settings->mode() ) {
+			return false;
+		}
+
+		$body = json_decode( $event->rawBody(), true );
+
+		return ! is_array( $body ) || true !== ( $body['livemode'] ?? null );
 	}
 
 	/**
@@ -71,6 +95,10 @@ class StripeEventHandlers {
 	 *              the event is not addressed to this install.
 	 */
 	public function onPaymentIntentSucceeded( GatewayEvent $event ): bool {
+		if ( $this->isTestEventOnLiveStore( $event ) ) {
+			return false;
+		}
+
 		$intent = $event->object();
 		$order  = $this->resolveOrder( $intent );
 
@@ -142,6 +170,10 @@ class StripeEventHandlers {
 	 *              event is not addressed to this install.
 	 */
 	public function onPaymentIntentFailed( GatewayEvent $event ): bool {
+		if ( $this->isTestEventOnLiveStore( $event ) ) {
+			return false;
+		}
+
 		$intent = $event->object();
 		$order  = $this->resolveOrder( $intent );
 
@@ -170,6 +202,10 @@ class StripeEventHandlers {
 	 *              an order of this install.
 	 */
 	public function onChargeRefunded( GatewayEvent $event ): bool {
+		if ( $this->isTestEventOnLiveStore( $event ) ) {
+			return false;
+		}
+
 		$charge   = $event->object();
 		$intentId = trim( (string) ( $charge['payment_intent'] ?? '' ) );
 

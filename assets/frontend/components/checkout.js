@@ -154,55 +154,463 @@ function discountCode( form ) {
 }
 
 /**
- * Poll the order status and update the confirmation panel.
+ * How often the return panel asks for the order status, in milliseconds.
  *
- * @param {HTMLElement} panel The confirmation panel with data-order-uuid.
+ * @type {number}
+ */
+const POLL_INTERVAL_MS = 2000;
+
+/**
+ * How many times the return panel asks before it stops.
+ *
+ * @type {number}
+ */
+const POLL_ATTEMPTS = 30;
+
+/**
+ * The parameters Stripe adds to the return URL. A retry drops them, and Stripe
+ * adds fresh ones.
+ *
+ * @type {string[]}
+ */
+const STRIPE_RETURN_PARAMS = [
+	'payment_intent',
+	'payment_intent_client_secret',
+	'setup_intent',
+	'setup_intent_client_secret',
+	'redirect_status',
+];
+
+/**
+ * Create the Payment Element for a client secret and mount it.
+ *
+ * @param {Object}             stripe       The Stripe.js instance.
+ * @param {string}             clientSecret The intent's client secret.
+ * @param {HTMLElement|string} target       Where to mount the element.
+ * @param {Function}           onLoadError  Called with the Elements group when the element cannot load.
+ * @return {Object} The Elements group the confirm call takes.
+ */
+function mountPaymentElement( stripe, clientSecret, target, onLoadError ) {
+	const elements = stripe.elements( { clientSecret } );
+	const paymentElement = elements.create( 'payment', { layout: 'tabs' } );
+
+	paymentElement.on( 'loaderror', () => {
+		paymentElement.destroy();
+		onLoadError( elements );
+	} );
+	paymentElement.mount( target );
+
+	return elements;
+}
+
+/**
+ * Whether an intent's next action is a voucher or transfer the buyer pays later.
+ *
+ * @param {?Object} action The intent's next_action.
+ * @return {boolean} True for vouchers such as OXXO or Boleto, bank transfers and microdeposits.
+ */
+function awaitsOfflinePayment( action ) {
+	const type = action && 'string' === typeof action.type ? action.type : '';
+
+	return (
+		'display_bank_transfer_instructions' === type ||
+		'verify_with_microdeposits' === type ||
+		/_display_details$/.test( type )
+	);
+}
+
+/**
+ * The return panel state for an intent read with Stripe.js.
+ *
+ * @param {Object} intent A PaymentIntent or SetupIntent.
+ * @return {?string} The state, or null for a status the panel does not know.
+ */
+function stateForIntent( intent ) {
+	switch ( intent.status ) {
+		case 'succeeded':
+			return 'confirming';
+		case 'processing':
+			return 'processing';
+		case 'requires_action':
+			return awaitsOfflinePayment( intent.next_action )
+				? 'awaiting'
+				: 'failed';
+		case 'requires_payment_method':
+		case 'requires_confirmation':
+			return 'failed';
+		case 'canceled':
+			return 'closed';
+		default:
+			return null;
+	}
+}
+
+/**
+ * The return URL for a retry: this page without Stripe's parameters.
+ *
+ * @return {string} Absolute return URL.
+ */
+function retryReturnUrl() {
+	const url = new URL( window.location.href );
+
+	STRIPE_RETURN_PARAMS.forEach( ( name ) => url.searchParams.delete( name ) );
+
+	return url.toString();
+}
+
+/**
+ * Drive the payment return panel: read the intent, offer the retry, poll the order.
+ *
+ * @param {HTMLElement} panel The confirmation panel.
  * @return {void}
  */
-function pollStatus( panel ) {
-	const uuid = panel.getAttribute( 'data-order-uuid' );
-	if ( ! uuid ) {
-		return;
-	}
-
-	let attempts = 0;
+function wireReturn( panel ) {
+	const uuid = panel.getAttribute( 'data-order-uuid' ) || '';
+	const hint = panel.getAttribute( 'data-redirect-status' ) || '';
+	const secret = panel.getAttribute( 'data-client-secret' ) || '';
+	const key = panel.getAttribute( 'data-publishable-key' ) || '';
+	const isSetup = 0 === secret.indexOf( 'seti_' );
+	const heading = panel.querySelector(
+		'.releasecart-checkout__confirmation-heading'
+	);
+	const line = panel.querySelector(
+		'.releasecart-checkout__confirmation-status'
+	);
+	const store = panel.querySelector( '.releasecart-checkout__return-store' );
+	const retry = panel.querySelector( '.releasecart-checkout__retry' );
+	const view = {
+		state: panel.getAttribute( 'data-return-state' ) || 'confirming',
+		canRetry: !! retry,
+		intentKnown: false,
+		polling: false,
+		stripe: null,
+		elements: null,
+	};
 
 	/**
-	 * One polling tick.
+	 * Show a state: heading, line, store link and form.
+	 *
+	 * @param {string} state The state to show.
+	 * @return {void}
+	 */
+	function show( state ) {
+		const headingKey = {
+			confirming: 'thanks',
+			confirmed: 'thanks',
+			processing: 'thanks',
+			awaiting: 'thanks',
+			timeout: 'thanks',
+			failed: 'failed',
+			closed: 'closed',
+		}[ state ];
+		let lineKey = state;
+
+		if ( 'failed' === state ) {
+			lineKey = view.canRetry ? 'retry' : 'again';
+		} else if ( 'closed' === state ) {
+			lineKey = 'again';
+		}
+
+		view.state = state;
+		panel.setAttribute( 'data-return-state', state );
+
+		const headingText =
+			headingKey && panel.getAttribute( 'data-heading-' + headingKey );
+
+		if ( heading && headingText ) {
+			heading.textContent = headingText;
+			heading.hidden = false;
+		}
+
+		const lineText = panel.getAttribute( 'data-msg-' + lineKey );
+
+		if ( line && lineText ) {
+			line.textContent = lineText;
+		}
+
+		if ( store ) {
+			store.hidden = ! (
+				'closed' === state ||
+				( 'failed' === state && ! view.canRetry )
+			);
+		}
+
+		if ( retry ) {
+			retry.hidden = ! ( 'failed' === state && view.canRetry );
+		}
+	}
+
+	/**
+	 * Ask for the order status until it completes or the tries run out.
 	 *
 	 * @return {void}
 	 */
-	function tick() {
-		attempts += 1;
-		fetch(
-			config.apiRoot + 'checkout/status/' + encodeURIComponent( uuid ),
-			{ headers: apiHeaders() }
-		)
-			.then( ( response ) => ( response.ok ? response.json() : null ) )
-			.then( ( body ) => {
-				if ( body && true === body.completed ) {
-					const status = panel.querySelector(
-						'.releasecart-checkout__confirmation-status'
-					);
-					if ( status ) {
-						status.textContent =
-							panel.getAttribute( 'data-msg-confirmed' ) ||
-							status.textContent;
+	function poll() {
+		if ( ! uuid || view.polling ) {
+			return;
+		}
+
+		view.polling = true;
+		let attempts = 0;
+
+		/**
+		 * Schedule the next try, or end the poll.
+		 *
+		 * @return {void}
+		 */
+		function next() {
+			if ( attempts < POLL_ATTEMPTS ) {
+				window.setTimeout( tick, POLL_INTERVAL_MS );
+				return;
+			}
+
+			view.polling = false;
+
+			// Processing and awaiting already say the email follows.
+			if ( 'confirming' === view.state ) {
+				show( 'timeout' );
+			}
+		}
+
+		/**
+		 * One try.
+		 *
+		 * @return {void}
+		 */
+		function tick() {
+			attempts += 1;
+			fetch(
+				config.apiRoot +
+					'checkout/status/' +
+					encodeURIComponent( uuid ),
+				{ headers: apiHeaders() }
+			)
+				.then( ( response ) =>
+					response.ok ? response.json() : null
+				)
+				.then( ( body ) => {
+					if ( body && true === body.completed ) {
+						view.polling = false;
+						show( 'confirmed' );
+						return;
 					}
-					return;
-				}
-				if ( attempts < 30 ) {
-					window.setTimeout( tick, 2000 );
-				}
-			} )
-			.catch( () => {
-				if ( attempts < 30 ) {
-					window.setTimeout( tick, 2000 );
-				}
-			} );
+
+					// After a retry the order stays failed until its webhook, so trust
+					// a known intent or a non-failed redirect over the order.
+					if (
+						body &&
+						'failed' === body.status &&
+						! view.intentKnown &&
+						( '' === hint || 'failed' === hint ) &&
+						'failed' !== view.state
+					) {
+						show( 'failed' );
+					}
+
+					next();
+				} )
+				.catch( next );
+		}
+
+		tick();
 	}
 
-	tick();
+	/**
+	 * Read the intent the return URL named.
+	 *
+	 * @return {Promise<?Object>} The intent, or null when the read fails.
+	 */
+	function readIntent() {
+		let read;
+
+		try {
+			read = isSetup
+				? view.stripe.retrieveSetupIntent( secret )
+				: view.stripe.retrievePaymentIntent( secret );
+		} catch {
+			return Promise.resolve( null );
+		}
+
+		return Promise.resolve( read )
+			.then( ( result ) => {
+				if ( ! result || result.error ) {
+					return null;
+				}
+
+				return result.setupIntent || result.paymentIntent || null;
+			} )
+			.catch( () => null );
+	}
+
+	/**
+	 * Mount the Payment Element in the retry form.
+	 *
+	 * @return {void}
+	 */
+	function mountRetry() {
+		if ( view.elements || ! retry ) {
+			return;
+		}
+
+		try {
+			view.elements = mountPaymentElement(
+				view.stripe,
+				secret,
+				retry.querySelector( '.releasecart-checkout__retry-payment' ),
+				() => {
+					view.elements = null;
+					view.canRetry = false;
+					show( view.state );
+				}
+			);
+		} catch {
+			view.elements = null;
+			view.canRetry = false;
+		}
+	}
+
+	/**
+	 * Show the state an intent is in.
+	 *
+	 * @param {?Object} intent The intent, or null.
+	 * @return {boolean} False when the intent says nothing the panel knows.
+	 */
+	function applyIntent( intent ) {
+		const state = intent ? stateForIntent( intent ) : null;
+
+		if ( null === state ) {
+			return false;
+		}
+
+		view.intentKnown = true;
+
+		if ( 'failed' === state && view.canRetry ) {
+			mountRetry();
+		}
+
+		show( state );
+
+		if ( 'failed' !== state && 'closed' !== state ) {
+			poll();
+		}
+
+		return true;
+	}
+
+	/**
+	 * Confirm the same intent again from the retry form.
+	 *
+	 * @return {void}
+	 */
+	function wireRetry() {
+		if ( ! retry ) {
+			return;
+		}
+
+		const region = retry.querySelector( '.releasecart-checkout__errors' );
+		let busy = false;
+
+		retry.addEventListener( 'submit', ( event ) => {
+			event.preventDefault();
+
+			if ( busy || ! view.elements ) {
+				return;
+			}
+
+			busy = true;
+			retry.classList.add( 'releasecart-checkout__retry--busy' );
+
+			if ( region ) {
+				region.textContent = '';
+			}
+
+			const args = {
+				elements: view.elements,
+				confirmParams: { return_url: retryReturnUrl() },
+			};
+
+			Promise.resolve(
+				isSetup
+					? view.stripe.confirmSetup( args )
+					: view.stripe.confirmPayment( args )
+			)
+				.then( ( result ) => {
+					// A good confirm leaves for the return URL.
+					if ( ! result || ! result.error ) {
+						return null;
+					}
+
+					if ( region ) {
+						region.textContent =
+							result.error.message ||
+							panel.getAttribute( 'data-msg-error' ) ||
+							'';
+					}
+
+					// Another tab may have paid this intent meanwhile.
+					return readIntent().then( ( intent ) => {
+						const state = intent ? stateForIntent( intent ) : null;
+
+						if ( state && 'failed' !== state ) {
+							applyIntent( intent );
+						}
+					} );
+				} )
+				.catch( () => {
+					if ( region ) {
+						region.textContent =
+							panel.getAttribute( 'data-msg-error' ) || '';
+					}
+				} )
+				.finally( () => {
+					busy = false;
+					retry.classList.remove(
+						'releasecart-checkout__retry--busy'
+					);
+				} );
+		} );
+	}
+
+	// A settled order has nothing left to read or wait for.
+	if (
+		[ 'confirmed', 'refunded', 'closed', 'not_found' ].includes(
+			view.state
+		)
+	) {
+		return;
+	}
+
+	if ( secret && key && 'function' === typeof window.Stripe ) {
+		try {
+			view.stripe = window.Stripe( key );
+		} catch {
+			view.stripe = null;
+		}
+	}
+
+	if ( ! view.stripe ) {
+		view.canRetry = false;
+		show( view.state );
+		poll();
+		return;
+	}
+
+	wireRetry();
+
+	readIntent().then( ( intent ) => {
+		if ( applyIntent( intent ) ) {
+			return;
+		}
+
+		// Without the intent the form cannot be trusted to work.
+		view.canRetry = false;
+
+		if ( 'failed' === view.state ) {
+			show( 'failed' );
+		}
+
+		poll();
+	} );
 }
 
 /**
@@ -414,6 +822,28 @@ function noticeText( notices ) {
 }
 
 /**
+ * Text for a refused intent.
+ *
+ * A 400 carries the real reasons in `data.errors` under a generic summary.
+ *
+ * @param {*} body The error response.
+ * @return {string} The reasons, else the message, else ''.
+ */
+function refusalText( body ) {
+	if ( ! body ) {
+		return '';
+	}
+
+	const reasons = body.data ? noticeText( body.data.errors ) : '';
+
+	if ( '' !== reasons ) {
+		return reasons;
+	}
+
+	return 'string' === typeof body.message ? body.message : '';
+}
+
+/**
  * Show current notices without clearing an error from an unchanged total.
  *
  * @param {HTMLFormElement} form       The checkout form.
@@ -480,6 +910,168 @@ function createSession() {
  */
 function isCommitted( session ) {
 	return session.busy || null !== session.elements;
+}
+
+/**
+ * Turn the State input into a list of states while the billing country has one.
+ *
+ * The server renders the text input and puts the lists in the page data
+ * (`stateField`), so a theme's copy of the template needs no change.
+ *
+ * @param {HTMLFormElement} form The checkout form.
+ * @return {void}
+ */
+function wireStateField( form ) {
+	const data = config.stateField;
+	const country = form.querySelector(
+		'[data-releasecart-field="billing_country"]'
+	);
+	let control = form.querySelector(
+		'[data-releasecart-field="billing_state"]'
+	);
+
+	if (
+		! country ||
+		! control ||
+		! data ||
+		! data.regions ||
+		'object' !== typeof data.regions
+	) {
+		return;
+	}
+
+	const labels = data.labels || {};
+	const label = control.id
+		? form.querySelector( 'label[for="' + control.id + '"]' )
+		: null;
+	// Carried over to each new control, so the server and collectFields() see one field.
+	const shared = [ 'id', 'name', 'data-releasecart-field', 'autocomplete' ]
+		.filter( ( attribute ) => control.hasAttribute( attribute ) )
+		.map( ( attribute ) => [
+			attribute,
+			control.getAttribute( attribute ),
+		] );
+
+	// The country whose list is showing, '' for the text input.
+	let shown = '';
+	let typed = control.value;
+	const chosen = {};
+
+	/**
+	 * Find the listed code for what the buyer typed, code or name in any case.
+	 *
+	 * @param {Array} list Code and name pairs.
+	 * @return {string} The code, or ''.
+	 */
+	function typedCode( list ) {
+		const wanted = typed.trim().toLowerCase();
+		const match = list.find(
+			( pair ) =>
+				'' !== wanted &&
+				( pair[ 0 ].toLowerCase() === wanted ||
+					pair[ 1 ].toLowerCase() === wanted )
+		);
+
+		return match ? match[ 0 ] : '';
+	}
+
+	/**
+	 * Build the select for one country's list.
+	 *
+	 * @param {string} code The country code.
+	 * @param {Array}  list Code and name pairs.
+	 * @return {HTMLSelectElement} The select.
+	 */
+	function buildSelect( code, list ) {
+		const select = document.createElement( 'select' );
+		const placeholder = document.createElement( 'option' );
+
+		select.className = 'releasecart-select';
+		placeholder.value = '';
+		placeholder.textContent = data.placeholder || '';
+		select.appendChild( placeholder );
+
+		list.forEach( ( pair ) => {
+			const option = document.createElement( 'option' );
+			option.value = pair[ 0 ];
+			option.textContent = pair[ 1 ];
+			select.appendChild( option );
+		} );
+
+		if ( data.required ) {
+			select.required = true;
+			select.setAttribute( 'aria-required', 'true' );
+			placeholder.disabled = true;
+		}
+
+		select.value = chosen[ code ] || typedCode( list );
+
+		if ( '' === select.value ) {
+			placeholder.selected = true;
+		}
+
+		return select;
+	}
+
+	/**
+	 * Build the free-text input, holding what the buyer typed.
+	 *
+	 * @return {HTMLInputElement} The input.
+	 */
+	function buildInput() {
+		const input = document.createElement( 'input' );
+
+		input.type = 'text';
+		input.className = 'releasecart-input';
+		input.value = typed;
+
+		return input;
+	}
+
+	/**
+	 * Show the list or the text input for the chosen country.
+	 *
+	 * @return {void}
+	 */
+	function sync() {
+		const code = country.value;
+		const list = Array.isArray( data.regions[ code ] )
+			? data.regions[ code ]
+			: null;
+		const wanted = list ? code : '';
+
+		if ( wanted === shown ) {
+			return;
+		}
+
+		if ( '' === shown ) {
+			typed = control.value;
+		} else {
+			chosen[ shown ] = control.value;
+		}
+
+		const next = list ? buildSelect( code, list ) : buildInput();
+
+		shared.forEach( ( pair ) => next.setAttribute( pair[ 0 ], pair[ 1 ] ) );
+		control.replaceWith( next );
+		control = next;
+		shown = wanted;
+
+		if ( label ) {
+			let text = labels.text;
+
+			if ( list ) {
+				text = data.required ? labels.list : labels.list_optional;
+			}
+
+			if ( text ) {
+				label.textContent = text;
+			}
+		}
+	}
+
+	country.addEventListener( 'change', sync );
+	sync();
 }
 
 /**
@@ -616,9 +1208,23 @@ function wireLiveQuote( form, session ) {
 		timer = window.setTimeout( requestQuote, QUOTE_DEBOUNCE_MS );
 	}
 
-	controls.forEach( ( control ) => {
-		control.addEventListener( 'change', schedule );
-	} );
+	// Listen on the form, so a control swapped in later (the State list) quotes
+	// too. The capture phase also sees a change event dispatched without bubbles.
+	form.addEventListener(
+		'change',
+		( event ) => {
+			const target = event.target;
+
+			if (
+				target &&
+				'function' === typeof target.matches &&
+				target.matches( '[data-releasecart-field]' )
+			) {
+				schedule();
+			}
+		},
+		true
+	);
 
 	// Quote prefilled fields, but not an empty form.
 	if ( controls.some( hasQuotableValue ) ) {
@@ -877,11 +1483,12 @@ function wireForm( form, state ) {
 						return;
 					}
 
-					const message =
-						body && body.message
-							? body.message
-							: form.getAttribute( 'data-msg-error' );
-					showError( form, message || '' );
+					showError(
+						form,
+						refusalText( body ) ||
+							form.getAttribute( 'data-msg-error' ) ||
+							''
+					);
 					return;
 				}
 
@@ -910,28 +1517,23 @@ function wireForm( form, state ) {
 				state.uuid = body.order_uuid;
 				state.secret = body.client_secret;
 				state.stripe = window.Stripe( body.publishable_key );
-				state.elements = state.stripe.elements( {
-					clientSecret: body.client_secret,
-				} );
-
-				const elements = state.elements;
-				const paymentElement = elements.create( 'payment', {
-					layout: 'tabs',
-				} );
 
 				// Stripe refuses the secret of a settled intent, which leaves an empty box.
 				// Drop the element so the next click asks the server, not a dead form.
-				paymentElement.on( 'loaderror', () => {
-					paymentElement.destroy();
-					if ( state.elements === elements ) {
-						state.elements = null;
+				state.elements = mountPaymentElement(
+					state.stripe,
+					body.client_secret,
+					'#releasecart-checkout-payment',
+					( elements ) => {
+						if ( state.elements === elements ) {
+							state.elements = null;
+						}
+						showError(
+							form,
+							form.getAttribute( 'data-msg-error' ) || ''
+						);
 					}
-					showError(
-						form,
-						form.getAttribute( 'data-msg-error' ) || ''
-					);
-				} );
-				paymentElement.mount( '#releasecart-checkout-payment' );
+				);
 
 				showError( form, '' );
 				reconcileTotal( form, body, state );
@@ -1328,7 +1930,7 @@ const roots = document.querySelectorAll( '[data-releasecart-checkout]' );
 roots.forEach( ( root ) => {
 	const panel = root.querySelector( '.releasecart-checkout__confirmation' );
 	if ( panel ) {
-		pollStatus( panel );
+		wireReturn( panel );
 	}
 
 	wireGatewayChooser( root );
@@ -1339,6 +1941,8 @@ roots.forEach( ( root ) => {
 		// Share state across quote, discount and payment handlers.
 		const session = createSession();
 
+		// Before the live quote, which reads the fields' first values.
+		wireStateField( form );
 		wireLiveQuote( form, session );
 		wireDiscount( form, session );
 		wireForm( form, session );

@@ -29,16 +29,29 @@ final class GatewayEvent {
 	 * @param string               $gateway The gateway id the event arrived on, e.g. 'stripe'.
 	 * @param string               $id      The gateway's globally unique event id (Stripe: "evt_...").
 	 * @param string               $type    The gateway's event type, e.g. 'payment_intent.succeeded'.
-	 * @param array<string, mixed> $data    The decoded event `data` member (Stripe: contains `object`).
-	 * @param string               $rawBody The exact raw request body, for the ledger's payload column.
+	 * @param array<string, mixed> $data         The decoded event `data` member (Stripe: contains `object`).
+	 * @param string               $rawBody      The exact raw request body, for the ledger's payload column.
+	 * @param bool                 $forOtherMode Whether the store must not act on it, as a test event while the store is live: it is recorded and no handler runs. Since 1.1.0.
 	 */
 	public function __construct(
 		private readonly string $gateway,
 		private readonly string $id,
 		private readonly string $type,
 		private readonly array $data,
-		private readonly string $rawBody
+		private readonly string $rawBody,
+		private readonly bool $forOtherMode = false
 	) {
+	}
+
+	/**
+	 * Whether the store must not act on the event, as a test event while it is live.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return bool
+	 */
+	public function forOtherMode(): bool {
+		return $this->forOtherMode;
 	}
 
 	/**

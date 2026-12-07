@@ -13,18 +13,23 @@ namespace DrPlugin\WP\ReleaseCart\REST;
 defined( 'ABSPATH' ) || exit;
 
 use DrPlugin\WP\ReleaseCart\Core\Container;
+use DrPlugin\WP\ReleaseCart\Core\PageProvisioner;
 use DrPlugin\WP\ReleaseCart\Core\ServiceProvider;
 use DrPlugin\WP\ReleaseCart\Customers\CustomerService;
 use DrPlugin\WP\ReleaseCart\Frontend\CheckoutFieldSettings;
+use DrPlugin\WP\ReleaseCart\Frontend\PageResolver;
 use DrPlugin\WP\ReleaseCart\Frontend\ProductUrlProvider;
 use DrPlugin\WP\ReleaseCart\Licensing\ActivationRepository;
 use DrPlugin\WP\ReleaseCart\Licensing\ActivationService;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseValidationService;
+use DrPlugin\WP\ReleaseCart\Onboarding\OnboardingState;
+use DrPlugin\WP\ReleaseCart\Onboarding\SetupChecklist;
 use DrPlugin\WP\ReleaseCart\Orders\CartService;
 use DrPlugin\WP\ReleaseCart\Orders\OrderService;
 use DrPlugin\WP\ReleaseCart\Payments\CheckoutService;
 use DrPlugin\WP\ReleaseCart\Payments\RefundCoordinator;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeConnectService;
 use DrPlugin\WP\ReleaseCart\Payments\WebhookProcessor;
 use DrPlugin\WP\ReleaseCart\Customers\CustomerRepository;
 use DrPlugin\WP\ReleaseCart\Database\Logger;
@@ -240,6 +245,21 @@ final class RestServiceProvider implements ServiceProvider {
 		);
 
 		$container->singleton(
+			SetupController::class,
+			static fn ( Container $c ): SetupController => new SetupController(
+				$c->get( OnboardingState::class ),
+				$c->get( SetupChecklist::class ),
+				$c->get( PageProvisioner::class ),
+				$c->get( PageResolver::class )
+			)
+		);
+
+		$container->singleton(
+			StripeSetupController::class,
+			static fn ( Container $c ): StripeSetupController => new StripeSetupController( $c->get( StripeConnectService::class ) )
+		);
+
+		$container->singleton(
 			ReleasePackageDownloadController::class,
 			static fn ( Container $c ): ReleasePackageDownloadController => new ReleasePackageDownloadController(
 				$c->get( ReleaseRepository::class ),
@@ -296,5 +316,7 @@ final class RestServiceProvider implements ServiceProvider {
 		$container->get( ReportsController::class )->hooks();
 		$container->get( ReportsExportController::class )->hooks();
 		$container->get( LicensesController::class )->hooks();
+		$container->get( SetupController::class )->hooks();
+		$container->get( StripeSetupController::class )->hooks();
 	}
 }

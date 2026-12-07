@@ -16,6 +16,8 @@ use DrPlugin\WP\ReleaseCart\Catalog\Countries;
 use DrPlugin\WP\ReleaseCart\Catalog\Currencies;
 use DrPlugin\WP\ReleaseCart\Core\Capabilities;
 use DrPlugin\WP\ReleaseCart\Core\Hookable;
+use DrPlugin\WP\ReleaseCart\Discounts\Fields\DiscountFieldRegistry;
+use DrPlugin\WP\ReleaseCart\Onboarding\OnboardingState;
 use DrPlugin\WP\ReleaseCart\Products\Fields\CoreProductFields;
 use DrPlugin\WP\ReleaseCart\Products\Fields\ProductFieldRegistry;
 use DrPlugin\WP\ReleaseCart\Upsell\Dismissals;
@@ -74,21 +76,31 @@ class SpaController implements Hookable {
 	private Dismissals $dismissals;
 
 	/**
-	 * Wire the controller with the upsell seams.
+	 * The onboarding state.
+	 *
+	 * @var OnboardingState
+	 */
+	private OnboardingState $onboarding;
+
+	/**
+	 * Wire the controller with the upsell seams and the onboarding state.
 	 *
 	 * They default so the many `new SpaController()` call sites and tests need no
 	 * change; the container injects the shared singletons.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes the onboarding state.
 	 *
-	 * @param ProStatus|null   $proStatus   The Pro-presence seam.
-	 * @param ProFeatures|null $proFeatures The upsell copy source.
-	 * @param Dismissals|null  $dismissals  The dismissal store.
+	 * @param ProStatus|null       $proStatus   The Pro-presence seam.
+	 * @param ProFeatures|null     $proFeatures The upsell copy source.
+	 * @param Dismissals|null      $dismissals  The dismissal store.
+	 * @param OnboardingState|null $onboarding  The onboarding state.
 	 */
-	public function __construct( ?ProStatus $proStatus = null, ?ProFeatures $proFeatures = null, ?Dismissals $dismissals = null ) {
+	public function __construct( ?ProStatus $proStatus = null, ?ProFeatures $proFeatures = null, ?Dismissals $dismissals = null, ?OnboardingState $onboarding = null ) {
 		$this->proStatus   = $proStatus ?? new ProStatus();
 		$this->proFeatures = $proFeatures ?? new ProFeatures();
 		$this->dismissals  = $dismissals ?? new Dismissals();
+		$this->onboarding  = $onboarding ?? new OnboardingState();
 	}
 
 	/**
@@ -111,12 +123,17 @@ class SpaController implements Hookable {
 	 */
 	public function render(): void {
 		/*
-		 * App.js adds the shell inside this node. Do not duplicate its class.
+		 * WordPress moves admin notices after .wp-header-end when the page loads,
+		 * before React draws the screen heading, so the marker sits above the
+		 * mount. Inside .wrap the notices line up with the screen.
+		 * App.js adds the shell inside the mount. Do not duplicate its class.
 		 */
+		echo '<div class="wrap releasecart-admin-wrap"><hr class="wp-header-end">';
 		echo '<div id="releasecart-admin-root"></div>';
 		echo '<noscript><div class="notice notice-error"><p>';
 		echo esc_html__( 'The ReleaseCart admin requires JavaScript. Please enable it to manage your store.', 'releasecart' );
 		echo '</p></div></noscript>';
+		echo '</div>';
 	}
 
 	/**
@@ -241,6 +258,7 @@ class SpaController implements Hookable {
 	 * The boot data printed before the bundle.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Carries `setup`, whether setup is open and its status, and `discountFields`.
 	 *
 	 * @return array<string, mixed> The boot payload.
 	 */
@@ -262,24 +280,26 @@ class SpaController implements Hookable {
 		$fields = new ProductFieldRegistry( new CoreProductFields() );
 
 		$data = array(
-			'apiRoot'       => esc_url_raw( rest_url( 'releasecart/v1/' ) ),
-			'nonce'         => wp_create_nonce( 'wp_rest' ),
-			'caps'          => $caps,
-			'settings'      => array(
+			'apiRoot'        => esc_url_raw( rest_url( 'releasecart/v1/' ) ),
+			'nonce'          => wp_create_nonce( 'wp_rest' ),
+			'caps'           => $caps,
+			'settings'       => array(
 				'currency' => isset( $settings['currency'] ) ? (string) $settings['currency'] : 'USD',
 			),
 			// What to put between the items of a list the admin screens print in
 			// a sentence or a table cell. WordPress translates it per locale, and
 			// a hardcoded comma and space is wrong in several of them, so the
 			// bundles read it from here rather than each writing their own.
-			'listSeparator' => wp_get_list_item_separator(),
-			'pro'           => $this->proStatus->isActive(),
+			'listSeparator'  => wp_get_list_item_separator(),
+			'pro'            => $this->proStatus->isActive(),
 			// The product editor renders these fields and their panels; the same
 			// registry sanitizes them on save, so the two never drift.
-			'productFields' => array(
+			'productFields'  => array(
 				'fields' => $fields->forClient(),
 				'panels' => $fields->panels(),
 			),
+			// The discount editor renders these; the same registry cleans them on save.
+			'discountFields' => ( new DiscountFieldRegistry() )->forClient(),
 			// The settings dropdowns (currency, country, page) read these here so
 			// the screen fills them without a second request. The same lists are
 			// served publicly by CatalogController for logged-out consumers. The
@@ -288,13 +308,18 @@ class SpaController implements Hookable {
 			// (which needs that capability) renders a page picker, so it stays out
 			// of the payload for staff without it, which also spares them the
 			// get_pages() query on every screen.
-			'catalog'       => array(
+			'catalog'        => array(
 				'countries'  => $this->countryList(),
 				'currencies' => $this->currencyList(),
 				'pages'      => ! empty( $caps[ Capabilities::MANAGE_SETTINGS ] ) ? $this->pageList() : array(),
 			),
-			'admin'         => array(
+			'admin'          => array(
 				'routes' => array(),
+			),
+			// The Dashboard card and the Setup route read these without a request.
+			'setup'          => array(
+				'open'   => $this->onboarding->isOpen(),
+				'status' => $this->onboarding->status(),
 			),
 		);
 

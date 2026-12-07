@@ -145,6 +145,10 @@ final class StripeGateway implements GatewayInterface {
 	/**
 	 * Verify a Stripe webhook before decoding it.
 	 *
+	 * Since 1.1.0 the other mode's signing secret also verifies: guided setup
+	 * makes an endpoint per mode on the same URL, and each one's events must
+	 * not fail while the store sits in the other mode.
+	 *
 	 * @since 1.0.0
 	 *
 	 * @param RequestData $request The raw inbound request.
@@ -154,13 +158,21 @@ final class StripeGateway implements GatewayInterface {
 	 *                                      Stripe event shape.
 	 */
 	public function parseWebhook( RequestData $request ): GatewayEvent {
-		$secret = $this->settings->webhookSecret();
+		$active  = $this->settings->mode();
+		$other   = 'live' === $active ? 'test' : 'live';
+		$secrets = array_filter(
+			array(
+				$active => $this->settings->webhookSecretFor( $active ),
+				$other  => $this->settings->webhookSecretFor( $other ),
+			)
+		);
 
-		if ( null === $secret ) {
+		if ( array() === $secrets ) {
 			throw new WebhookVerificationException( 'Stripe webhook signing secret is not configured.' );
 		}
 
-		$this->verifier->verify( $request->body(), $request->header( 'Stripe-Signature' ), $secret );
+		// The secret that matched decides the mode; the body's livemode is the signer's to set.
+		$matched = $this->verifyWithAny( $request, $secrets );
 
 		$decoded = json_decode( $request->body(), true );
 
@@ -173,7 +185,35 @@ final class StripeGateway implements GatewayInterface {
 
 		$data = ( isset( $decoded['data'] ) && is_array( $decoded['data'] ) ) ? $decoded['data'] : array();
 
-		return new GatewayEvent( 'stripe', $id, $type, $data, $request->body() );
+		// A live store runs no handler for a test event; a test store still takes live ones.
+		return new GatewayEvent( 'stripe', $id, $type, $data, $request->body(), 'live' === $active && 'test' === $matched );
+	}
+
+	/**
+	 * Verify the signature with the first secret that matches.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param RequestData           $request The raw inbound request.
+	 * @param array<string, string> $secrets The signing secrets by mode, the active mode's first.
+	 * @return string The mode whose secret matched.
+	 * @throws WebhookVerificationException When none matches.
+	 */
+	private function verifyWithAny( RequestData $request, array $secrets ): string {
+		$failure = null;
+
+		foreach ( $secrets as $mode => $secret ) {
+			try {
+				$this->verifier->verify( $request->body(), $request->header( 'Stripe-Signature' ), $secret );
+
+				return (string) $mode;
+			} catch ( WebhookVerificationException $e ) {
+				$failure = $e;
+			}
+		}
+
+		// $secrets is never empty here, so a failure was caught.
+		throw $failure;
 	}
 
 	/**

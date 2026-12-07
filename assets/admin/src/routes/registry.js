@@ -25,11 +25,15 @@ import {
 	subtabRoute as settingsSubtab,
 } from '../screens/Settings';
 import { route as upgrade } from '../screens/Upgrade';
+import { route as setup, stepRoute as setupStep } from '../setup/SetupWizard';
 
 /**
  * Built-in routes in navigation order.
  *
- * @type {Array<{path: string, title: string, capability: string, component: Function, hideWhenPro?: boolean}>}
+ * A route with `chrome: 'bare'` renders without the upsell banner. Setup is last,
+ * so the landing redirect never picks it.
+ *
+ * @type {Array<{path: string, title: string, capability: string, component: Function, hideWhenPro?: boolean, chrome?: string}>}
  */
 export const coreRoutes = [
 	dashboard,
@@ -47,6 +51,8 @@ export const coreRoutes = [
 	settingsTab,
 	settingsSubtab,
 	upgrade,
+	setup,
+	setupStep,
 ];
 
 /**

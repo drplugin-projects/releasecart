@@ -48,6 +48,7 @@ import {
 	createReleaseRowExtensionRegistry,
 	ReleaseRowExtensionContext,
 } from './releaseRowExtensions';
+import { createSetupStepRegistry, SetupStepContext } from '../setup/registry';
 import ErrorBoundary from './ErrorBoundary';
 import NotFound from './NotFound';
 import AccessDenied from './AccessDenied';
@@ -97,6 +98,11 @@ function AdminShell( { boot } ) {
 		[ boot ]
 	);
 
+	const setupSteps = useMemo(
+		() => createSetupStepRegistry( boot ),
+		[ boot ]
+	);
+
 	// Late route registration occurs outside React, and can land between the
 	// first render and the subscription.
 	const routes = useSyncExternalStore(
@@ -115,6 +121,9 @@ function AdminShell( { boot } ) {
 			replaceHash( landingRedirect );
 		}
 	}, [ landingRedirect ] );
+
+	// The setup wizard leaves out the shared chrome.
+	const bare = Boolean( match && match.route.chrome === 'bare' );
 
 	let content;
 	if ( landingRedirect ) {
@@ -142,14 +151,18 @@ function AdminShell( { boot } ) {
 							<ProductFieldRendererContext.Provider
 								value={ productFieldRenderers }
 							>
-								<div className="releasecart-admin">
-									<UpsellBanner boot={ boot } />
-									<main className="releasecart-admin-content">
-										<ErrorBoundary>
-											{ content }
-										</ErrorBoundary>
-									</main>
-								</div>
+								<SetupStepContext.Provider value={ setupSteps }>
+									<div className="releasecart-admin">
+										{ ! bare && (
+											<UpsellBanner boot={ boot } />
+										) }
+										<main className="releasecart-admin-content">
+											<ErrorBoundary>
+												{ content }
+											</ErrorBoundary>
+										</main>
+									</div>
+								</SetupStepContext.Provider>
 							</ProductFieldRendererContext.Provider>
 						</FieldRendererContext.Provider>
 					</PriceTierExtensionContext.Provider>

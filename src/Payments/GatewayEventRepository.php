@@ -31,6 +31,15 @@ class GatewayEventRepository {
 	public const LEASE_SECONDS = 300;
 
 	/**
+	 * The reason kept on a row ignored because it was verified for the mode the store is not in.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var string
+	 */
+	public const IGNORED_OTHER_MODE = 'other_mode';
+
+	/**
 	 * Lease stamps written by this request, keyed by row id.
 	 *
 	 * Status updates use the stamp so a stale worker cannot replace a new result.
@@ -110,12 +119,20 @@ class GatewayEventRepository {
 	 * Mark an unhandled event as ignored while this request holds its lease.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes an optional reason, kept in the error column.
 	 *
-	 * @param int $id The ledger row id returned by claim().
+	 * @param int         $id     The ledger row id returned by claim().
+	 * @param string|null $reason A short reason code, such as IGNORED_OTHER_MODE.
 	 * @return void
 	 */
-	public function markIgnored( int $id ): void {
-		$this->updateStatus( $id, array( 'status' => 'ignored' ) );
+	public function markIgnored( int $id, ?string $reason = null ): void {
+		$data = array( 'status' => 'ignored' );
+
+		if ( null !== $reason ) {
+			$data['error'] = $reason;
+		}
+
+		$this->updateStatus( $id, $data );
 	}
 
 	/**
@@ -162,6 +179,23 @@ class GatewayEventRepository {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
 		return $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE gateway = %s AND event_id = %s', $this->table(), $gateway, $eventId ) );
+	}
+
+	/**
+	 * Load the newest ledger row for a gateway, whatever its status.
+	 *
+	 * Every row passed signature verification, so it shows the webhook reaches the site.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $gateway The gateway id.
+	 * @return object|null The row's event_type, payload, status, error and created_at, or null.
+	 */
+	public function latest( string $gateway ): ?object {
+		$wpdb = $this->wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
+		return $wpdb->get_row( $wpdb->prepare( 'SELECT event_type, payload, status, error, created_at FROM %i WHERE gateway = %s ORDER BY id DESC LIMIT 1', $this->table(), $gateway ) );
 	}
 
 	/**

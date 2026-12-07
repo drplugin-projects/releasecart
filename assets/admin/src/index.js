@@ -19,6 +19,7 @@ import { startDocumentTitle } from './app/documentTitle';
 import { buildRoutes } from './routes/registry';
 import { dirtyState } from './app/dirtyState';
 import { startUnsavedChangesGuard } from './app/unsavedChangesGuard';
+import { keyDrafts } from './settings/StripeConnection';
 import App from './app/App';
 import './admin.css';
 
@@ -84,9 +85,11 @@ export function boot() {
 		stopGuard();
 	};
 
-	/* Let extension panels register their own dirty-state checks. */
+	// Let extension panels register their own dirty-state checks. A Settings
+	// tab move asks only about typed values it would drop, so those go in both.
 	if ( bootData.admin ) {
 		bootData.admin.registerUnsavedChanges = dirtyState.register;
+		bootData.admin.registerSettingsDraft = keyDrafts.register;
 	}
 
 	return mount( container, bootData );

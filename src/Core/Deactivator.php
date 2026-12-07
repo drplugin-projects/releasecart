@@ -36,6 +36,10 @@ final class Deactivator {
 		as_unschedule_all_actions( \DrPlugin\WP\ReleaseCart\Jobs\ActionSchedulerPruner::PRUNE_HOOK, array(), 'releasecart' );
 		as_unschedule_all_actions( \DrPlugin\WP\ReleaseCart\Jobs\AbandonedOrdersSweep::SWEEP_HOOK, array(), 'releasecart' );
 
+		// The admin check queues it again. Args must match: the job takes the mode.
+		as_unschedule_all_actions( \DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookSync::HOOK, array( 'test' ), 'releasecart' );
+		as_unschedule_all_actions( \DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookSync::HOOK, array( 'live' ), 'releasecart' );
+
 		// The next activation adds the product rule back.
 		\DrPlugin\WP\ReleaseCart\Frontend\ProductRewrites::clearOnDeactivate();
 	}

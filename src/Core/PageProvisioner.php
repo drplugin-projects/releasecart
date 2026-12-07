@@ -134,6 +134,56 @@ class PageProvisioner implements Hookable {
 	}
 
 	/**
+	 * Each page the provisioner manages, with the page its slot points at.
+	 *
+	 * A page exists when its slot holds a post that is not in the trash.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return array<int, array{key: string, title: string, page_id: int, exists: bool}> In provisioning order.
+	 */
+	public function pages(): array {
+		$settings = get_option( self::SETTINGS_OPTION );
+		$slots    = is_array( $settings ) && isset( $settings['pages'] ) && is_array( $settings['pages'] ) ? $settings['pages'] : array();
+
+		$pages = array();
+
+		foreach ( $this->definitions() as $key => $definition ) {
+			$pageId = max( 0, (int) ( $slots[ $key ] ?? 0 ) );
+
+			$pages[] = array(
+				'key'     => $key,
+				'title'   => $definition['title'],
+				'page_id' => $pageId,
+				'exists'  => $pageId > 0 && $this->pageExists( $pageId ),
+			);
+		}
+
+		return $pages;
+	}
+
+	/**
+	 * The keys of pages whose slot is empty or whose page is gone or trashed.
+	 *
+	 * These are the pages provision() would create or wire.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return array<int, string>
+	 */
+	public function missingPages(): array {
+		$missing = array();
+
+		foreach ( $this->pages() as $page ) {
+			if ( ! $page['exists'] ) {
+				$missing[] = $page['key'];
+			}
+		}
+
+		return $missing;
+	}
+
+	/**
 	 * The pages the provisioner creates: page key to its title and block body.
 	 *
 	 * @since 1.0.0

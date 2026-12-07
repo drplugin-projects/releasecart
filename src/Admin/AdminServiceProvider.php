@@ -16,6 +16,7 @@ use DrPlugin\WP\ReleaseCart\Core\Container;
 use DrPlugin\WP\ReleaseCart\Core\ServiceProvider;
 use DrPlugin\WP\ReleaseCart\Frontend\Appearance;
 use DrPlugin\WP\ReleaseCart\Frontend\CheckoutFieldSettings;
+use DrPlugin\WP\ReleaseCart\Onboarding\OnboardingState;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeAccountLookup;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeExportRequirement;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeSettings;
@@ -63,7 +64,8 @@ final class AdminServiceProvider implements ServiceProvider {
 			static fn ( Container $c ): SpaController => new SpaController(
 				$c->get( ProStatus::class ),
 				$c->get( ProFeatures::class ),
-				$c->get( Dismissals::class )
+				$c->get( Dismissals::class ),
+				$c->get( OnboardingState::class )
 			)
 		);
 		$container->singleton(

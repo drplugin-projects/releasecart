@@ -390,12 +390,36 @@ function fromApiUtcString( value ) {
 }
 
 /**
+ * Picks each registered field's value: the stored one when it is still offered,
+ * else the field's default.
+ *
+ * @param {Object}        stored The discount's stored settings.
+ * @param {Array<Object>} fields The registered discount fields.
+ * @return {Object<string, string>} The values keyed by field id.
+ */
+function settingsFor( stored, fields ) {
+	const source = stored && typeof stored === 'object' ? stored : {};
+	const values = {};
+
+	fields.forEach( ( field ) => {
+		const offered = field.options.some(
+			( option ) => option.value === source[ field.id ]
+		);
+		values[ field.id ] = offered ? source[ field.id ] : field.default;
+	} );
+
+	return values;
+}
+
+/**
  * Creates empty form state.
  *
+ * @param {Array<Object>} fields The registered discount fields.
  * @return {Object} The initial form state.
  */
-function emptyForm() {
+function emptyForm( fields ) {
 	return {
+		settings: settingsFor( {}, fields ),
 		code: '',
 		name: '',
 		type: 'percent',
@@ -417,13 +441,15 @@ function emptyForm() {
 /**
  * Creates form state from a discount.
  *
- * @param {Object} discount The discount record to edit.
- * @param {string} currency The store currency, so minor-unit amounts render
- *                          with the right number of decimal places.
+ * @param {Object}        discount The discount record to edit.
+ * @param {string}        currency The store currency, so minor-unit amounts render
+ *                                 with the right number of decimal places.
+ * @param {Array<Object>} fields   The registered discount fields.
  * @return {Object} The form state seeded from the discount.
  */
-function formFromDiscount( discount, currency ) {
+function formFromDiscount( discount, currency, fields ) {
 	return {
+		settings: settingsFor( discount.settings, fields ),
 		code: discount.code || '',
 		name: discount.name || '',
 		type: discount.type === 'fixed' ? 'fixed' : 'percent',
@@ -469,12 +495,13 @@ function formFromDiscount( discount, currency ) {
 /**
  * Builds the REST payload from form state.
  *
- * @param {Object} form     The current form state.
- * @param {string} currency The store currency, so decimal amounts convert to
- *                          the correct minor-unit integers (zero-decimal aware).
+ * @param {Object}        form     The current form state.
+ * @param {string}        currency The store currency, so decimal amounts convert to
+ *                                 the correct minor-unit integers (zero-decimal aware).
+ * @param {Array<Object>} fields   The registered discount fields.
  * @return {Object} The payload for `POST /discounts` or `PUT /discounts/{id}`.
  */
-function buildPayload( form, currency ) {
+function buildPayload( form, currency, fields ) {
 	const scopesProducts = ! form.auto || form.scopeType === 'products';
 	const scopesCategories = form.auto && form.scopeType === 'categories';
 
@@ -502,6 +529,10 @@ function buildPayload( form, currency ) {
 		payload.amount_percent = parseFloat( form.amountPercent );
 	} else {
 		payload.amount_fixed = decimalToMinor( form.amountFixed, currency );
+	}
+
+	if ( fields.length > 0 ) {
+		payload.settings = { ...form.settings };
 	}
 
 	return payload;
@@ -589,17 +620,20 @@ function mapServerErrors( error ) {
 /**
  * Creates or edits a discount. Remounting resets form state for a new target.
  *
- * @param {Object}   props          Component props.
- * @param {?Object}  props.discount The discount to edit, or null to create one.
- * @param {string}   props.currency Three-letter ISO currency code.
- * @param {Function} props.onClose  Dismisses without saving.
- * @param {Function} props.onSaved  Called after a successful save.
+ * @param {Object}        props          Component props.
+ * @param {?Object}       props.discount The discount to edit, or null to create one.
+ * @param {string}        props.currency Three-letter ISO currency code.
+ * @param {Array<Object>} props.fields   Discount fields an add-on registers.
+ * @param {Function}      props.onClose  Dismisses without saving.
+ * @param {Function}      props.onSaved  Called after a successful save.
  * @return {Element} The modal element.
  */
-function DiscountModal( { discount, currency, onClose, onSaved } ) {
+function DiscountModal( { discount, currency, fields, onClose, onSaved } ) {
 	const queryClient = useQueryClient();
 	const [ form, setForm ] = useState( () =>
-		discount ? formFromDiscount( discount, currency ) : emptyForm()
+		discount
+			? formFromDiscount( discount, currency, fields )
+			: emptyForm( fields )
 	);
 
 	/* Snapshot the opening form. Shared builders keep JSON key order stable. */
@@ -609,7 +643,9 @@ function DiscountModal( { discount, currency, onClose, onSaved } ) {
 	const openedAs = useRef( null );
 	if ( openedAs.current === null ) {
 		openedAs.current = JSON.stringify(
-			discount ? formFromDiscount( discount, currency ) : emptyForm()
+			discount
+				? formFromDiscount( discount, currency, fields )
+				: emptyForm( fields )
 		);
 	}
 	useUnsavedChanges( JSON.stringify( form ) !== openedAs.current );
@@ -661,7 +697,21 @@ function DiscountModal( { discount, currency, onClose, onSaved } ) {
 
 		setFieldErrors( {} );
 		setGeneralError( '' );
-		saveMutation.mutate( buildPayload( form, currency ) );
+		saveMutation.mutate( buildPayload( form, currency, fields ) );
+	}
+
+	/**
+	 * Update one registered field's value.
+	 *
+	 * @param {string} id    The field id.
+	 * @param {string} value The chosen value.
+	 * @return {void}
+	 */
+	function setSetting( id, value ) {
+		setForm( ( previous ) => ( {
+			...previous,
+			settings: { ...previous.settings, [ id ]: value },
+		} ) );
 	}
 
 	const codeHelp =
@@ -935,6 +985,19 @@ function DiscountModal( { discount, currency, onClose, onSaved } ) {
 					}
 				/>
 
+				{ fields.map( ( field ) => (
+					<SelectControl
+						key={ field.id }
+						__nextHasNoMarginBottom
+						__next40pxDefaultSize
+						label={ field.label }
+						help={ field.help }
+						value={ form.settings[ field.id ] }
+						options={ field.options }
+						onChange={ ( value ) => setSetting( field.id, value ) }
+					/>
+				) ) }
+
 				{ discount && <p>{ timesUsedText( discount.use_count ) }</p> }
 
 				<div className="releasecart-modal-actions">
@@ -964,6 +1027,8 @@ function DiscountModal( { discount, currency, onClose, onSaved } ) {
 export default function Discounts( { boot } ) {
 	const currency =
 		( boot && boot.settings && boot.settings.currency ) || 'USD';
+	const discountFields =
+		boot && Array.isArray( boot.discountFields ) ? boot.discountFields : [];
 
 	const { page, params, setPage, setFilter, setFilters, replacePage } =
 		useHashQuery( {
@@ -1505,6 +1570,7 @@ export default function Discounts( { boot } ) {
 					key={ modalTarget === 'create' ? 'create' : modalTarget.id }
 					discount={ modalTarget === 'create' ? null : modalTarget }
 					currency={ currency }
+					fields={ discountFields }
 					onClose={ () => setModalTarget( null ) }
 					onSaved={ () => setModalTarget( null ) }
 				/>

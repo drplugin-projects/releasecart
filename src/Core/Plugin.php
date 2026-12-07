@@ -107,12 +107,14 @@ final class Plugin implements Hookable {
 	 * Run activation services.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes WordPress's network-wide flag.
 	 *
+	 * @param mixed $networkWide Whether the plugin was activated for the whole network. WordPress passes the caller's value as it is, so read it loosely.
 	 * @return void
 	 */
-	public function activate(): void {
+	public function activate( $networkWide = false ): void {
 		$this->registerProviders();
-		$this->container->get( Activator::class )->activate();
+		$this->container->get( Activator::class )->activate( (bool) $networkWide );
 	}
 
 	/**

@@ -14,6 +14,8 @@ defined( 'ABSPATH' ) || exit;
 
 use DrPlugin\WP\ReleaseCart\Database\Migrator;
 use DrPlugin\WP\ReleaseCart\Frontend\ProductRewrites;
+use DrPlugin\WP\ReleaseCart\Onboarding\ActivationRedirect;
+use DrPlugin\WP\ReleaseCart\Onboarding\OnboardingState;
 
 /**
  * Runs pending migrations and seeds missing defaults on activation.
@@ -39,27 +41,48 @@ final class Activator {
 	private VersionUpgrade $versionUpgrade;
 
 	/**
+	 * The onboarding state.
+	 *
+	 * @var OnboardingState
+	 */
+	private OnboardingState $onboarding;
+
+	/**
+	 * The redirect to the setup wizard.
+	 *
+	 * @var ActivationRedirect
+	 */
+	private ActivationRedirect $redirect;
+
+	/**
 	 * Wire the activator with its dependencies.
 	 *
 	 * @since 1.0.0
 	 * @since 1.0.1 Takes the version check.
+	 * @since 1.1.0 Takes the onboarding state and the wizard redirect.
 	 *
-	 * @param Migrator       $migrator       The schema migrations runner.
-	 * @param VersionUpgrade $versionUpgrade The plugin version check.
+	 * @param Migrator           $migrator       The schema migrations runner.
+	 * @param VersionUpgrade     $versionUpgrade The plugin version check.
+	 * @param OnboardingState    $onboarding     The onboarding state.
+	 * @param ActivationRedirect $redirect       The redirect to the setup wizard.
 	 */
-	public function __construct( Migrator $migrator, VersionUpgrade $versionUpgrade ) {
+	public function __construct( Migrator $migrator, VersionUpgrade $versionUpgrade, OnboardingState $onboarding, ActivationRedirect $redirect ) {
 		$this->migrator       = $migrator;
 		$this->versionUpgrade = $versionUpgrade;
+		$this->onboarding     = $onboarding;
+		$this->redirect       = $redirect;
 	}
 
 	/**
 	 * Perform activation side effects.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes the network-wide flag. A fresh install opens setup.
 	 *
+	 * @param bool $networkWide Whether the plugin was activated for the whole network.
 	 * @return void
 	 */
-	public function activate(): void {
+	public function activate( bool $networkWide = false ): void {
 		// Migrate first so later steps can use the tables.
 		$this->migrator->migrate();
 
@@ -69,9 +92,12 @@ final class Activator {
 		// Grant the custom management capabilities to administrators.
 		Capabilities::ensure();
 
-		// Never replace existing settings on reactivation.
+		// Never replace existing settings on reactivation. No settings means a fresh install.
 		if ( get_option( 'releasecart_settings' ) === false ) {
 			add_option( 'releasecart_settings', $this->defaultSettings() );
+
+			$this->onboarding->markPending();
+			$this->redirect->schedule( $networkWide );
 		}
 
 		// Provision pages on init, after post types and blocks load.

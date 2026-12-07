@@ -12,6 +12,7 @@
  *     @type string $login_url      Sign-in URL.
  *     @type string $order_uuid     Order UUID for polling.
  *     @type string $message        Processing message.
+ *     @type string $retry_url      Checkout return URL for a failed payment, or empty.
  *     @type int    $order_ref      Order reference.
  *     @type string $date           Localized order date.
  *     @type array<int, array<string, mixed>> $items    Order items.
@@ -60,6 +61,11 @@ defined( 'ABSPATH' ) || exit;
 			<p class="releasecart-purchase-confirmation__processing-message">
 				<?php echo esc_html( $data['message'] ); ?>
 			</p>
+			<?php if ( '' !== ( $data['retry_url'] ?? '' ) ) : ?>
+				<p class="releasecart-purchase-confirmation__retry">
+					<a class="releasecart-button releasecart-button--primary" href="<?php echo esc_url( $data['retry_url'] ); ?>"><?php esc_html_e( 'Try again', 'releasecart' ); ?></a>
+				</p>
+			<?php endif; ?>
 			<noscript>
 				<p class="releasecart-purchase-confirmation__noscript">
 					<?php esc_html_e( 'Refresh this page in a few moments to see your receipt.', 'releasecart' ); ?>

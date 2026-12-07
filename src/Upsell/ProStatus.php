@@ -28,7 +28,7 @@ class ProStatus {
 	 *
 	 * @var string
 	 */
-	private const UPGRADE_URL = 'https://drplugin.com/plugins/releasecart';
+	private const UPGRADE_URL = 'https://drplugin.com/plugins/releasecart-pro';
 
 	/**
 	 * Whether the Pro add-on is active.

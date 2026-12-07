@@ -12,6 +12,7 @@ namespace DrPlugin\WP\ReleaseCart\REST;
 // Prevent direct file access.
 defined( 'ABSPATH' ) || exit;
 
+use DrPlugin\WP\ReleaseCart\Catalog\Countries;
 use DrPlugin\WP\ReleaseCart\Customers\Customer;
 use DrPlugin\WP\ReleaseCart\Orders\Order;
 use DrPlugin\WP\ReleaseCart\Orders\OrderBuyers;
@@ -330,7 +331,7 @@ final class ReportsExportController extends AbstractRestController {
 				null === $order->gateway() ? '' : (string) $order->gateway(),
 				$this->metaCell( $orderId, CheckoutController::COMPANY_META ),
 				$this->metaCell( $orderId, CheckoutController::TAX_ID_META ),
-				$this->addressCell( $orderId ),
+				$this->addressCell( $orderId, (string) $order->country() ),
 				(string) $order->country(),
 			);
 		}
@@ -356,12 +357,15 @@ final class ReportsExportController extends AbstractRestController {
 	/**
 	 * Return the billing address as one CSV cell, in the order the screen shows it.
 	 *
+	 * A state on the country's list prints as its name.
+	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $orderId The order id.
+	 * @param int    $orderId The order id.
+	 * @param string $country The order's billing country, '' when none.
 	 * @return string The filled-in parts joined by commas, or ''.
 	 */
-	private function addressCell( int $orderId ): string {
+	private function addressCell( int $orderId, string $country ): string {
 		$address = get_metadata( 'releasecart_order', $orderId, CheckoutController::ADDRESS_META, true );
 
 		if ( ! is_array( $address ) ) {
@@ -372,6 +376,10 @@ final class ReportsExportController extends AbstractRestController {
 
 		foreach ( array( 'address_1', 'address_2', 'city', 'state', 'postcode' ) as $key ) {
 			$part = isset( $address[ $key ] ) && is_string( $address[ $key ] ) ? trim( $address[ $key ] ) : '';
+
+			if ( 'state' === $key && '' !== $part ) {
+				$part = Countries::regionName( $country, $part ) ?? $part;
+			}
 
 			if ( '' !== $part ) {
 				$parts[] = $part;

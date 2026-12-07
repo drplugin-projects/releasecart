@@ -116,6 +116,7 @@ class CustomerService {
 	 * A logged-in user can claim a matching guest, never another user's customer.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 A guest names the record only when it holds no name.
 	 *
 	 * @param Customer                                                      $existing The customer found by email.
 	 * @param int|null                                                      $userId   The buyer's WordPress user id, or null for a guest.
@@ -127,7 +128,9 @@ class CustomerService {
 	 */
 	private function resolveExisting( Customer $existing, ?int $userId, string $email, array $identity ): Customer {
 		if ( null === $userId ) {
-			return $this->applyIdentity( $existing, null, $identity );
+			// Anyone who knows the email can check out as a guest, so a guest only
+			// names a record that has no name yet. The order keeps the typed names.
+			return self::hasAnyName( $existing ) ? $existing : $this->applyIdentity( $existing, null, $identity );
 		}
 
 		if ( $existing->isGuest() ) {
@@ -557,6 +560,24 @@ class CustomerService {
 			'first_name' => null,
 			'last_name'  => null,
 		);
+	}
+
+	/**
+	 * Whether the record holds any of its three names.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param Customer $customer The customer.
+	 * @return bool
+	 */
+	private static function hasAnyName( Customer $customer ): bool {
+		foreach ( array( $customer->name(), $customer->firstName(), $customer->lastName() ) as $value ) {
+			if ( null !== $value && '' !== trim( $value ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

@@ -411,8 +411,10 @@ class OrderRepository {
 	 * Whether a customer has already used a given discount on a non-failed order.
 	 *
 	 * Pending orders count, so concurrent checkouts cannot redeem the code twice.
+	 * Renewals count too: an add-on can book a discount on a renewal order.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Counts renewal orders as well as purchases.
 	 *
 	 * @param int $customerId The customer to check.
 	 * @param int $discountId The discount to check.
@@ -427,11 +429,12 @@ class OrderRepository {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
 		$count = $wpdb->get_var(
 			$wpdb->prepare(
-				"SELECT COUNT(*) FROM %i WHERE customer_id = %d AND discount_id = %d AND type = %s AND status NOT IN ('failed','abandoned')",
+				"SELECT COUNT(*) FROM %i WHERE customer_id = %d AND discount_id = %d AND type IN (%s, %s) AND status NOT IN ('failed','abandoned')",
 				$this->ordersTable(),
 				$customerId,
 				$discountId,
-				OrderType::Purchase->value
+				OrderType::Purchase->value,
+				OrderType::Renewal->value
 			)
 		);
 
@@ -487,6 +490,36 @@ class OrderRepository {
 		$rows = $this->fetchRows( fn () => $wpdb->get_results( $wpdb->prepare( 'SELECT id FROM %i WHERE customer_id = %d ORDER BY id ASC', $this->ordersTable(), $customerId ) ) );
 
 		return array_map( static fn ( object $r ): int => (int) $r->id, $rows );
+	}
+
+	/**
+	 * The parent order id of each given order that has one.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param array<int, int> $ids Order ids.
+	 * @return array<int, int> Parent ids keyed by order id; empty when the read fails.
+	 */
+	public function parentIdsOf( array $ids ): array {
+		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ), static fn ( int $id ): bool => $id > 0 ) ) );
+
+		if ( array() === $ids ) {
+			return array();
+		}
+
+		$wpdb   = $this->wpdb;
+		$values = array_merge( array( $this->ordersTable() ), $ids );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
+		$rows = $this->fetchRows( fn () => $wpdb->get_results( $wpdb->prepare( 'SELECT id, parent_id FROM %i WHERE id IN (' . implode( ',', array_fill( 0, count( $ids ), '%d' ) ) . ') AND parent_id IS NOT NULL', $values ) ) );
+
+		$parents = array();
+
+		foreach ( $rows as $row ) {
+			$parents[ (int) $row->id ] = (int) $row->parent_id;
+		}
+
+		return $parents;
 	}
 
 	/**

@@ -601,6 +601,61 @@
 	color: var(--releasecart-color-text-muted);
 }
 
+.releasecart-checkout__confirmation-message {
+	display: grid;
+	gap: var(--releasecart-space-2);
+}
+
+/* A payment still on its way is not a success yet. */
+.releasecart-checkout__confirmation[data-return-state="processing"],
+.releasecart-checkout__confirmation[data-return-state="awaiting"],
+.releasecart-checkout__confirmation[data-return-state="timeout"],
+.releasecart-checkout__confirmation[data-return-state="refunded"],
+.releasecart-checkout__confirmation[data-return-state="not_found"] {
+	border-inline-start-color: var(--releasecart-color-info);
+}
+
+.releasecart-checkout__confirmation[data-return-state="failed"],
+.releasecart-checkout__confirmation[data-return-state="closed"] {
+	border-inline-start-color: var(--releasecart-color-error);
+}
+
+.releasecart-checkout__confirmation[data-return-state="processing"] h3,
+.releasecart-checkout__confirmation[data-return-state="awaiting"] h3,
+.releasecart-checkout__confirmation[data-return-state="timeout"] h3,
+.releasecart-checkout__confirmation[data-return-state="failed"] h3,
+.releasecart-checkout__confirmation[data-return-state="closed"] h3 {
+	color: var(--releasecart-color-text);
+}
+
+.releasecart-checkout__return-store {
+	margin: 0;
+}
+
+.releasecart-checkout__retry {
+	display: grid;
+	gap: var(--releasecart-space-4);
+	margin-top: var(--releasecart-space-2);
+}
+
+/* The grid display above would otherwise beat the hidden attribute. */
+.releasecart-checkout__retry[hidden],
+.releasecart-checkout__return-store[hidden],
+.releasecart-checkout__confirmation h3[hidden] {
+	display: none;
+}
+
+.releasecart-checkout__retry-submit {
+	width: 100%;
+	min-height: 3rem;
+	font-size: var(--releasecart-font-size-base);
+}
+
+.releasecart-checkout__retry--busy .releasecart-checkout__retry-submit {
+	opacity: 0.6;
+	cursor: wait;
+}
+
 /* Remove default margins inside advisory banners. */
 .releasecart-checkout__notice p,
 .releasecart-checkout__account-notice p,

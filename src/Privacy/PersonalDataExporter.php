@@ -12,6 +12,7 @@ namespace DrPlugin\WP\ReleaseCart\Privacy;
 // Prevent direct file access.
 defined( 'ABSPATH' ) || exit;
 
+use DrPlugin\WP\ReleaseCart\Catalog\Countries;
 use DrPlugin\WP\ReleaseCart\Customers\Customer;
 use DrPlugin\WP\ReleaseCart\Customers\CustomerRepository;
 use DrPlugin\WP\ReleaseCart\Database\LogRepository;
@@ -286,7 +287,7 @@ class PersonalDataExporter {
 			);
 		}
 
-		$items = array_merge( $items, $this->orderMetaItems( (int) $order->id() ) );
+		$items = array_merge( $items, $this->orderMetaItems( (int) $order->id(), (string) $order->country() ) );
 
 		return $this->group(
 			self::GROUP_ORDERS,
@@ -305,10 +306,11 @@ class PersonalDataExporter {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param int $orderId The order id.
+	 * @param int    $orderId The order id.
+	 * @param string $country The order's billing country, so a listed state exports as its name.
 	 * @return array<int, array<string, string>> The name/value rows, possibly empty.
 	 */
-	private function orderMetaItems( int $orderId ): array {
+	private function orderMetaItems( int $orderId, string $country ): array {
 		$items   = array();
 		$address = get_metadata( self::ORDER_META_TYPE, $orderId, CheckoutController::ADDRESS_META, true );
 
@@ -323,6 +325,10 @@ class PersonalDataExporter {
 
 			foreach ( $labels as $key => $label ) {
 				$value = isset( $address[ $key ] ) ? trim( (string) $address[ $key ] ) : '';
+
+				if ( 'state' === $key && '' !== $value ) {
+					$value = Countries::regionName( $country, $value ) ?? $value;
+				}
 
 				if ( '' !== $value ) {
 					$items[] = array(

@@ -18,6 +18,8 @@ use DrPlugin\WP\ReleaseCart\Core\VersionUpgrade;
 use DrPlugin\WP\ReleaseCart\Database\Migrations\Migration_0001_CreateCoreTables;
 use DrPlugin\WP\ReleaseCart\Database\Migrations\Migration_0002_AddReportIndexes;
 use DrPlugin\WP\ReleaseCart\Database\Migrations\Migration_0004_AddOrderMetaKeyOrderIndex;
+use DrPlugin\WP\ReleaseCart\Database\Migrations\Migration_0009_AddDiscountSettings;
+use DrPlugin\WP\ReleaseCart\Database\Migrations\Migration_0010_WidenLicenseKey;
 
 /**
  * Registers database services, runs pending migrations, then the plugin version check.
@@ -105,6 +107,8 @@ final class DatabaseServiceProvider implements ServiceProvider {
 			new Migration_0001_CreateCoreTables(),
 			new Migration_0002_AddReportIndexes(),
 			new Migration_0004_AddOrderMetaKeyOrderIndex(),
+			new Migration_0009_AddDiscountSettings(),
+			new Migration_0010_WidenLicenseKey(),
 		);
 	}
 }

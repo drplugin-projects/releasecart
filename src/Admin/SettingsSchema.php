@@ -204,6 +204,10 @@ final class SettingsSchema {
 			if ( isset( $field['group'] ) ) {
 				$row['group'] = $field['group'];
 			}
+			// Fields that share a disclosure label sit in one closed panel.
+			if ( isset( $field['disclosure'] ) && is_string( $field['disclosure'] ) && '' !== $field['disclosure'] ) {
+				$row['disclosure'] = $field['disclosure'];
+			}
 			// Extensions persist render-only fields through their own endpoints.
 			if ( 'none' === $field['storage'] ) {
 				$row['external'] = true;
@@ -821,6 +825,16 @@ final class SettingsSchema {
 				'default'     => true,
 			),
 			array(
+				'id'            => 'stripe_connection',
+				'section'       => 'payments',
+				'gateway'       => 'stripe',
+				'gateway_label' => __( 'Stripe', 'releasecart' ),
+				'type'          => 'stripe_connection',
+				'label'         => __( 'Stripe connection', 'releasecart' ),
+				// The panel saves through the /payments/stripe routes, not this form.
+				'storage'       => 'none',
+			),
+			array(
 				'id'            => 'stripe_mode',
 				'section'       => 'payments',
 				'gateway'       => 'stripe',
@@ -847,6 +861,7 @@ final class SettingsSchema {
 				'gateway'       => 'stripe',
 				'gateway_label' => __( 'Stripe', 'releasecart' ),
 				'group'         => 'test',
+				'disclosure'    => __( 'Enter keys by hand', 'releasecart' ),
 				'type'          => 'text',
 				'label'         => __( 'Test publishable key', 'releasecart' ),
 				'description'   => __( 'Starts with pk_test_.', 'releasecart' ),
@@ -859,6 +874,7 @@ final class SettingsSchema {
 				'gateway'       => 'stripe',
 				'gateway_label' => __( 'Stripe', 'releasecart' ),
 				'group'         => 'live',
+				'disclosure'    => __( 'Enter keys by hand', 'releasecart' ),
 				'type'          => 'text',
 				'label'         => __( 'Live publishable key', 'releasecart' ),
 				'description'   => __( 'Starts with pk_live_.', 'releasecart' ),
@@ -871,6 +887,7 @@ final class SettingsSchema {
 				'gateway'       => 'stripe',
 				'gateway_label' => __( 'Stripe', 'releasecart' ),
 				'group'         => 'test',
+				'disclosure'    => __( 'Enter keys by hand', 'releasecart' ),
 				'type'          => 'secret',
 				'label'         => __( 'Test secret key', 'releasecart' ),
 				'description'   => $this->secretKeyDescription( 'test', __( 'Starts with sk_test_ or rk_test_. Stored encrypted; only the last characters are ever shown again.', 'releasecart' ) ),
@@ -886,6 +903,7 @@ final class SettingsSchema {
 				'gateway'       => 'stripe',
 				'gateway_label' => __( 'Stripe', 'releasecart' ),
 				'group'         => 'live',
+				'disclosure'    => __( 'Enter keys by hand', 'releasecart' ),
 				'type'          => 'secret',
 				'label'         => __( 'Live secret key', 'releasecart' ),
 				'description'   => $this->secretKeyDescription( 'live', __( 'Starts with sk_live_ or rk_live_. Stored encrypted; only the last characters are ever shown again.', 'releasecart' ) ),
@@ -901,6 +919,7 @@ final class SettingsSchema {
 				'gateway'       => 'stripe',
 				'gateway_label' => __( 'Stripe', 'releasecart' ),
 				'group'         => 'test',
+				'disclosure'    => __( 'Enter keys by hand', 'releasecart' ),
 				'type'          => 'secret',
 				'label'         => __( 'Test webhook signing secret', 'releasecart' ),
 				'description'   => __( 'Starts with whsec_. From the Stripe dashboard webhook endpoint.', 'releasecart' ),
@@ -916,6 +935,7 @@ final class SettingsSchema {
 				'gateway'       => 'stripe',
 				'gateway_label' => __( 'Stripe', 'releasecart' ),
 				'group'         => 'live',
+				'disclosure'    => __( 'Enter keys by hand', 'releasecart' ),
 				'type'          => 'secret',
 				'label'         => __( 'Live webhook signing secret', 'releasecart' ),
 				'description'   => __( 'Starts with whsec_. From the Stripe dashboard webhook endpoint.', 'releasecart' ),

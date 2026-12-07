@@ -27,6 +27,8 @@ export const BUILT_IN_FIELD_TYPES = [
 	// The Pro upsell teaser. Built-in so no extension bundle can register a
 	// renderer for it and hijack the settings tab.
 	'pro_upsell',
+	// The guided Stripe panel, built in for the same reason.
+	'stripe_connection',
 ];
 
 /**

@@ -15,18 +15,24 @@ defined( 'ABSPATH' ) || exit;
 use DrPlugin\WP\ReleaseCart\Core\Container;
 use DrPlugin\WP\ReleaseCart\Core\ServiceProvider;
 use DrPlugin\WP\ReleaseCart\Customers\CustomerRepository;
+use DrPlugin\WP\ReleaseCart\Database\AdvisoryLock;
 use DrPlugin\WP\ReleaseCart\Database\Logger;
 use DrPlugin\WP\ReleaseCart\Orders\OrderRepository;
 use DrPlugin\WP\ReleaseCart\Orders\OrderService;
 use DrPlugin\WP\ReleaseCart\Orders\RefundService;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeAccountLookup;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeApiClient;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeConnectService;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeCustomers;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeEventHandlers;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeExportRequirement;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeGateway;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeRefunds;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeSettings;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookEvents;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookManager;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookSync;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookUrl;
 use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeWebhookVerifier;
 use DrPlugin\WP\ReleaseCart\Util\Crypto;
 use DrPlugin\WP\ReleaseCart\Util\RateLimiter;
@@ -37,6 +43,17 @@ use DrPlugin\WP\ReleaseCart\Util\RateLimiter;
  * @since 1.0.0
  */
 final class PaymentsServiceProvider implements ServiceProvider {
+
+	/**
+	 * Container id of core's webhook handler map, before the filter.
+	 *
+	 * The processor and the Stripe event list both read it.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var string
+	 */
+	public const CORE_WEBHOOK_HANDLERS = 'releasecart.payments.core_webhook_handlers';
 
 	/**
 	 * Bind the payments services as lazy singletons.
@@ -145,8 +162,14 @@ final class PaymentsServiceProvider implements ServiceProvider {
 				$c->get( OrderService::class ),
 				$c->get( RefundCoordinator::class ),
 				$c->get( StripeRefunds::class ),
-				$c->get( Logger::class )
+				$c->get( Logger::class ),
+				$c->get( StripeSettings::class )
 			)
+		);
+
+		$container->singleton(
+			self::CORE_WEBHOOK_HANDLERS,
+			static fn ( Container $c ): array => array( 'stripe' => $c->get( StripeEventHandlers::class )->handlers() )
 		);
 
 		$container->singleton(
@@ -155,7 +178,50 @@ final class PaymentsServiceProvider implements ServiceProvider {
 				$c->get( GatewayRegistry::class ),
 				$c->get( GatewayEventRepository::class ),
 				// Resolve extension handlers after all providers register.
-				array( 'stripe' => $c->get( StripeEventHandlers::class )->handlers() )
+				$c->get( self::CORE_WEBHOOK_HANDLERS )
+			)
+		);
+
+		$container->singleton(
+			StripeWebhookEvents::class,
+			static fn ( Container $c ): StripeWebhookEvents => new StripeWebhookEvents( $c->get( self::CORE_WEBHOOK_HANDLERS ) )
+		);
+
+		$container->singleton( StripeWebhookUrl::class, static fn (): StripeWebhookUrl => new StripeWebhookUrl() );
+
+		$container->singleton(
+			StripeWebhookManager::class,
+			static function ( Container $c ): StripeWebhookManager {
+				global $wpdb;
+
+				return new StripeWebhookManager(
+					$c->get( StripeApiClient::class ),
+					$c->get( StripeSettings::class ),
+					$c->get( StripeWebhookUrl::class ),
+					$c->get( StripeWebhookEvents::class ),
+					new AdvisoryLock( $wpdb, 'stripe_webhook' )
+				);
+			}
+		);
+
+		$container->singleton(
+			StripeConnectService::class,
+			static fn ( Container $c ): StripeConnectService => new StripeConnectService(
+				$c->get( StripeSettings::class ),
+				$c->get( StripeAccountLookup::class ),
+				$c->get( StripeWebhookManager::class ),
+				$c->get( StripeWebhookUrl::class ),
+				$c->get( StripeWebhookEvents::class ),
+				$c->get( GatewayEventRepository::class )
+			)
+		);
+
+		$container->singleton(
+			StripeWebhookSync::class,
+			static fn ( Container $c ): StripeWebhookSync => new StripeWebhookSync(
+				$c->get( StripeWebhookManager::class ),
+				$c->get( StripeSettings::class ),
+				$c->get( Logger::class )
 			)
 		);
 
@@ -169,7 +235,7 @@ final class PaymentsServiceProvider implements ServiceProvider {
 	}
 
 	/**
-	 * Hook the Stripe checkout field rule.
+	 * Hook the Stripe checkout field rule and the webhook events sync.
 	 *
 	 * @since 1.0.0
 	 *
@@ -178,5 +244,6 @@ final class PaymentsServiceProvider implements ServiceProvider {
 	 */
 	public function boot( Container $container ): void {
 		$container->get( StripeExportRequirement::class )->hooks();
+		$container->get( StripeWebhookSync::class )->hooks();
 	}
 }

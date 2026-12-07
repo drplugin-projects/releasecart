@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace DrPlugin\WP\ReleaseCart\Frontend\Components;
 
+use DrPlugin\WP\ReleaseCart\Catalog\Countries;
 use DrPlugin\WP\ReleaseCart\Frontend\AbstractComponent;
 use DrPlugin\WP\ReleaseCart\Frontend\AssetManager;
 use DrPlugin\WP\ReleaseCart\Frontend\CheckoutFieldSettings;
@@ -22,8 +23,13 @@ use DrPlugin\WP\ReleaseCart\Frontend\RenderContext;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Orders\Cart;
 use DrPlugin\WP\ReleaseCart\Orders\CartService;
+use DrPlugin\WP\ReleaseCart\Orders\LineCharge;
+use DrPlugin\WP\ReleaseCart\Orders\Order;
 use DrPlugin\WP\ReleaseCart\Orders\OrderService;
+use DrPlugin\WP\ReleaseCart\Orders\OrderStatus;
+use DrPlugin\WP\ReleaseCart\Orders\OrderType;
 use DrPlugin\WP\ReleaseCart\Payments\GatewayRegistry;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeSettings;
 use DrPlugin\WP\ReleaseCart\Products\Product;
 use DrPlugin\WP\ReleaseCart\Products\ProductPrice;
 use DrPlugin\WP\ReleaseCart\Products\ProductService;
@@ -127,6 +133,34 @@ class Checkout extends AbstractComponent {
 	private ?DiscountComposer $discountComposer;
 
 	/**
+	 * Finds the order a buyer returns to. Null keeps the 1.0.x return panel.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var OrderService|null
+	 */
+	private ?OrderService $orders;
+
+	/**
+	 * Gives the publishable key the return page reads the intent with.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var StripeSettings|null
+	 */
+	private ?StripeSettings $stripe;
+
+	/**
+	 * How long after the order the return page offers to pay again, in seconds.
+	 * An older return URL from the browser history must not pay an old price.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @var int
+	 */
+	public const RETRY_SECONDS = 86400;
+
+	/**
 	 * Wire collaborators.
 	 *
 	 * @param CartService                $cart       Cart reads.
@@ -139,6 +173,8 @@ class Checkout extends AbstractComponent {
 	 * @param LoginForm|null             $login      The login-form component for the login panel.
 	 * @param DiscountService|null       $discounts  Prices the cart's stored discount code for display.
 	 * @param DiscountComposer|null      $discountComposer Folds the automatic discount into the display.
+	 * @param OrderService|null          $orders     Finds the order on the payment return page.
+	 * @param StripeSettings|null        $stripe     The publishable key for the return page.
 	 */
 	public function __construct(
 		CartService $cart,
@@ -150,7 +186,9 @@ class Checkout extends AbstractComponent {
 		?PageResolver $pages = null,
 		?LoginForm $login = null,
 		?DiscountService $discounts = null,
-		?DiscountComposer $discountComposer = null
+		?DiscountComposer $discountComposer = null,
+		?OrderService $orders = null,
+		?StripeSettings $stripe = null
 	) {
 		$this->cart             = $cart;
 		$this->products         = $products;
@@ -162,6 +200,8 @@ class Checkout extends AbstractComponent {
 		$this->login            = $login ?? new LoginForm();
 		$this->discounts        = $discounts;
 		$this->discountComposer = $discountComposer;
+		$this->orders           = $orders;
+		$this->stripe           = $stripe;
 	}
 
 	/**
@@ -265,14 +305,7 @@ class Checkout extends AbstractComponent {
 		$orderUuid = $this->returnedOrderUuid();
 
 		if ( null !== $orderUuid ) {
-			return $this->renderTemplate(
-				array(
-					'state'      => 'confirmation',
-					'title'      => (string) $attrs['title'],
-					'order_uuid' => $orderUuid,
-					'layout'     => $layout,
-				)
-			);
+			return $this->renderTemplate( $this->returnData( $attrs, $orderUuid, $layout ) );
 		}
 
 		$cart = $this->cart->getCart();
@@ -366,6 +399,7 @@ class Checkout extends AbstractComponent {
 		$data['fields']          = $this->extraFields( $ctx );
 		$data['billing']         = $this->billingData();
 		$data['email']           = $this->prefillEmail( $ctx, $emailReadonly );
+		$this->addStateField();
 		// Do not split legacy combined names into these separate fields.
 		$data['first_name']         = null !== $customer ? (string) $customer->firstName() : '';
 		$data['last_name']          = null !== $customer ? (string) $customer->lastName() : '';
@@ -507,6 +541,80 @@ class Checkout extends AbstractComponent {
 	}
 
 	/**
+	 * Add the state lists to the page data once per request, as `window.releaseCart.stateField`.
+	 *
+	 * The page data, not the template, carries them, so a theme's copy of the template keeps working.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return void
+	 */
+	private function addStateField(): void {
+		if ( ! $this->collection->collectsAddress() || ! wp_script_is( AssetManager::BOOTSTRAP_HANDLE, 'registered' ) ) {
+			return;
+		}
+
+		// A second render in the request (the_content run twice) adds nothing.
+		$added = wp_scripts()->get_data( AssetManager::BOOTSTRAP_HANDLE, 'after' );
+
+		if ( is_array( $added ) && str_contains( implode( "\n", $added ), 'window.releaseCart.stateField' ) ) {
+			return;
+		}
+
+		$offered = $this->collection->collectCountry() ? $this->collection->countryOptions() : array();
+		$field   = $this->stateFieldData( $offered, $this->collection->addressRequired() );
+
+		if ( array() === $field ) {
+			return;
+		}
+
+		// The hex flags keep a translated name from closing the script element.
+		$json = (string) wp_json_encode( $field, JSON_HEX_TAG | JSON_HEX_AMP );
+
+		wp_add_inline_script(
+			AssetManager::BOOTSTRAP_HANDLE,
+			'window.releaseCart = window.releaseCart || {}; window.releaseCart.stateField = ' . $json . ';',
+			'after'
+		);
+	}
+
+	/**
+	 * Build the data the checkout module needs to turn the State input into a list.
+	 *
+	 * Pairs keep the name order through JSON. Only offered countries with a list are sent.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param array<string, string> $countryOptions The countries the form offers, code => name.
+	 * @param bool                  $required       Whether the billing address is required.
+	 * @return array<string, mixed> The data, or an empty array when no offered country has a list.
+	 */
+	private function stateFieldData( array $countryOptions, bool $required ): array {
+		$regions = array();
+
+		foreach ( array_intersect_key( Countries::allRegions(), $countryOptions ) as $country => $list ) {
+			foreach ( $list as $code => $name ) {
+				$regions[ $country ][] = array( $code, $name );
+			}
+		}
+
+		if ( array() === $regions ) {
+			return array();
+		}
+
+		return array(
+			'required'    => $required,
+			'regions'     => $regions,
+			'labels'      => array(
+				'text'          => __( 'State or region (optional)', 'releasecart' ),
+				'list'          => _x( 'State', 'checkout address field', 'releasecart' ),
+				'list_optional' => __( 'State (optional)', 'releasecart' ),
+			),
+			'placeholder' => __( 'Choose a state', 'releasecart' ),
+		);
+	}
+
+	/**
 	 * Let extensions refine visible billing-field copy.
 	 *
 	 * @param array<string, mixed> $field The field view data.
@@ -593,6 +701,179 @@ class Checkout extends AbstractComponent {
 		}
 
 		return $raw;
+	}
+
+	/**
+	 * Build the payment return panel from the order, with Stripe's redirect as a hint.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param array<string, mixed> $attrs  Resolved attribute values.
+	 * @param string               $uuid   The order uuid on the return URL.
+	 * @param string               $layout The resolved layout.
+	 * @return array<string, mixed> Template data for the `confirmation` state.
+	 */
+	private function returnData( array $attrs, string $uuid, string $layout ): array {
+		$hint = $this->queryValue( 'redirect_status' );
+		$hint = 1 === preg_match( '/\A[a-z_]{1,32}\z/', $hint ) ? $hint : '';
+
+		$data = array(
+			'state'           => 'confirmation',
+			'title'           => (string) $attrs['title'],
+			'layout'          => $layout,
+			'button_text'     => (string) ( $attrs['button_text'] ?? '' ),
+			'return_state'    => 'confirming',
+			'order_uuid'      => $uuid,
+			'redirect_status' => $hint,
+			'store_url'       => $this->pages->url( PageResolver::STORE ) ?? home_url( '/' ),
+			'client_secret'   => '',
+			'publishable_key' => '',
+			'can_retry'       => false,
+		);
+
+		if ( null === $this->orders ) {
+			return $data;
+		}
+
+		try {
+			$order = $this->orders->getByUuid( $uuid );
+		} catch ( Throwable $e ) {
+			// A lookup fault keeps the panel that polls; it never claims a failure.
+			return $data;
+		}
+
+		if ( null === $order || OrderType::Refund === $order->type() ) {
+			return array_merge(
+				$data,
+				array(
+					'return_state' => 'not_found',
+					'order_uuid'   => '',
+				)
+			);
+		}
+
+		$final = match ( $order->status() ) {
+			OrderStatus::Completed, OrderStatus::PartiallyRefunded => 'confirmed',
+			OrderStatus::Refunded => 'refunded',
+			OrderStatus::Abandoned => 'closed',
+			default => null,
+		};
+
+		if ( null !== $final ) {
+			// A template override from 1.0.x polls with the uuid, so a confirmed order keeps it.
+			return array_merge(
+				$data,
+				array(
+					'return_state' => $final,
+					'order_uuid'   => 'confirmed' === $final ? $uuid : '',
+				)
+			);
+		}
+
+		$intent = $this->returnedIntent( $order );
+
+		if ( null !== $intent ) {
+			$data['client_secret']   = $intent['secret'];
+			$data['publishable_key'] = $intent['key'];
+			$data['can_retry']       = $this->retryOpen( $order );
+		}
+
+		if ( 'failed' === $hint ) {
+			$data['return_state'] = 'failed';
+		} elseif ( OrderStatus::Failed === $order->status() ) {
+			// A retry that went through before its webhook still has the failed order.
+			$data['return_state'] = null !== $intent ? 'confirming' : 'failed';
+		}
+
+		return $data;
+	}
+
+	/**
+	 * The intent pair on the return URL, when it belongs to this Stripe order.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param Order $order The pending or failed order.
+	 * @return array{secret: string, key: string}|null The client secret and the publishable key.
+	 */
+	private function returnedIntent( Order $order ): ?array {
+		if ( 'stripe' !== $order->gateway() || null === $this->stripe ) {
+			return null;
+		}
+
+		try {
+			$key = (string) $this->stripe->publishableKey();
+		} catch ( Throwable $e ) {
+			return null;
+		}
+
+		if ( '' === $key ) {
+			return null;
+		}
+
+		$pairs = array(
+			array( 'payment_intent', 'payment_intent_client_secret', 'pi' ),
+			array( 'setup_intent', 'setup_intent_client_secret', 'seti' ),
+		);
+
+		foreach ( $pairs as list( $idParam, $secretParam, $prefix ) ) {
+			$id     = $this->queryValue( $idParam );
+			$secret = $this->queryValue( $secretParam );
+
+			if ( '' === $id && '' === $secret ) {
+				continue;
+			}
+
+			if ( 1 !== preg_match( '/\A' . $prefix . '_[A-Za-z0-9_]+\z/', $id )
+				|| 1 !== preg_match( '/\A' . preg_quote( $id, '/' ) . '_secret_[A-Za-z0-9_]+\z/', $secret ) ) {
+				return null;
+			}
+
+			// A one-time order names its intent. A Pro subscription order names the subscription.
+			$txn = (string) $order->gatewayTxnId();
+
+			if ( 1 === preg_match( '/\A(pi|seti)_/', $txn ) && $txn !== $id ) {
+				return null;
+			}
+
+			return array(
+				'secret' => $secret,
+				'key'    => $key,
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether the order is recent enough to pay again from the return page.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param Order $order The order.
+	 * @return bool
+	 */
+	private function retryOpen( Order $order ): bool {
+		$created = $order->createdAt();
+		$time    = null !== $created ? strtotime( $created . ' UTC' ) : false;
+
+		return false !== $time && time() - $time <= self::RETRY_SECONDS;
+	}
+
+	/**
+	 * A sanitized query value from Stripe's return URL, or an empty string.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $name The query parameter.
+	 * @return string
+	 */
+	private function queryValue( string $name ): string {
+		if ( ! isset( $_GET[ $name ] ) || ! is_string( $_GET[ $name ] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display of Stripe's return parameters; no state change.
+			return '';
+		}
+
+		return sanitize_text_field( wp_unslash( $_GET[ $name ] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display of Stripe's return parameters; no state change.
 	}
 
 	/**
@@ -846,6 +1127,16 @@ class Checkout extends AbstractComponent {
 			}
 
 			$subtotal = $unit * $quantity;
+
+			// Show what the order will charge today, a free trial's 0 included.
+			if ( null !== $price ) {
+				$charge = LineCharge::forLine( $subtotal, $price, $quantity, $line->productId() );
+
+				if ( $charge !== $subtotal ) {
+					$subtotal = $charge;
+					$unit     = (int) round( $charge / max( 1, $quantity ) );
+				}
+			}
 
 			// The presenter needs a live tier.
 			$meta = ( $showPlanDetails && null !== $price ) ? TierMetaPresenter::lines( $price, $flags, $this->isLicensed( $line->productId() ) ) : array();

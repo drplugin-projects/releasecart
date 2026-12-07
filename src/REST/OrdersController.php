@@ -12,6 +12,7 @@ namespace DrPlugin\WP\ReleaseCart\REST;
 // Prevent direct file access.
 defined( 'ABSPATH' ) || exit;
 
+use DrPlugin\WP\ReleaseCart\Catalog\Countries;
 use DrPlugin\WP\ReleaseCart\Customers\Customer;
 use DrPlugin\WP\ReleaseCart\Orders\Order;
 use DrPlugin\WP\ReleaseCart\Orders\OrderBuyers;
@@ -149,12 +150,27 @@ final class OrdersController extends AbstractRestController {
 		$orders = $this->orders->list( $args );
 		$total  = $this->orders->count( $args );
 
-		// Prime metadata once for the page.
+		// Prime metadata once for the page, with the parents and their parents
+		// whose names a row shows: a refund of a renewal names the first sale.
+		$grandparents = array();
+
 		if ( array() !== $orders ) {
-			update_meta_cache( 'releasecart_order', array_map( static fn ( Order $order ): int => (int) $order->id(), $orders ) );
+			$ids     = array();
+			$parents = array();
+
+			foreach ( $orders as $order ) {
+				$ids[] = (int) $order->id();
+
+				if ( null !== $order->parentId() ) {
+					$parents[] = $order->parentId();
+				}
+			}
+
+			$grandparents = $this->orders->parentIdsOf( $parents );
+			update_meta_cache( 'releasecart_order', array_values( array_unique( array_merge( $ids, $parents, array_values( $grandparents ) ) ) ) );
 		}
 
-		$response = new WP_REST_Response( $this->presentCollection( $orders ), 200 );
+		$response = new WP_REST_Response( $this->presentCollection( $orders, $grandparents ), 200 );
 
 		return $this->withPagination( $response, $total, $perPage );
 	}
@@ -165,24 +181,72 @@ final class OrdersController extends AbstractRestController {
 	 * Deleted buyers keep null details. The order email remains available.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Adds the names typed at checkout, a refund's from its sale.
 	 *
-	 * @param array<int, Order> $orders The orders on this page.
+	 * @param array<int, Order> $orders  The orders on this page.
+	 * @param array<int, int>   $parents The parent id of each parent order that has one.
 	 * @return array<int, array<string, mixed>> The response representations.
 	 */
-	private function presentCollection( array $orders ): array {
+	private function presentCollection( array $orders, array $parents = array() ): array {
 		$buyers = $this->buyers->forOrders( $orders );
 
 		return array_map(
-			function ( Order $order ) use ( $buyers ): array {
+			function ( Order $order ) use ( $buyers, $parents ): array {
 				$buyer = $buyers[ (int) $order->customerId() ] ?? null;
 				$data  = $this->presentOrder( $order );
 
 				$data['customer_name']    = $buyer instanceof Customer ? $buyer->name() : null;
 				$data['customer_user_id'] = $buyer instanceof Customer ? $buyer->userId() : null;
 
+				$names              = $this->typedNames( $order, $parents );
+				$data['first_name'] = $names['first_name'];
+				$data['last_name']  = $names['last_name'];
+
 				return $data;
 			},
 			$orders
+		);
+	}
+
+	/**
+	 * The names typed at checkout for a list row, from the primed meta.
+	 *
+	 * A row with none of its own shows the nearest parent's: a refund its sale,
+	 * a Pro renewal its first sale, a refund of a renewal that first sale.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param Order           $order   The order on the page.
+	 * @param array<int, int> $parents The parent id of each parent order that has one.
+	 * @return array{first_name: mixed, last_name: mixed}
+	 */
+	private function typedNames( Order $order, array $parents ): array {
+		$parentId = $order->parentId();
+		$chain    = array( (int) $order->id() );
+
+		if ( null !== $parentId ) {
+			$chain[] = $parentId;
+
+			if ( isset( $parents[ $parentId ] ) ) {
+				$chain[] = $parents[ $parentId ];
+			}
+		}
+
+		foreach ( $chain as $id ) {
+			$first = get_metadata( 'releasecart_order', $id, CheckoutController::FIRST_NAME_META, true );
+			$last  = get_metadata( 'releasecart_order', $id, CheckoutController::LAST_NAME_META, true );
+
+			if ( '' !== $first || '' !== $last ) {
+				return array(
+					'first_name' => '' === $first ? null : $first,
+					'last_name'  => '' === $last ? null : $last,
+				);
+			}
+		}
+
+		return array(
+			'first_name' => null,
+			'last_name'  => null,
 		);
 	}
 
@@ -445,12 +509,36 @@ final class OrdersController extends AbstractRestController {
 			// Compliance fields stay null when checkout did not collect them.
 			'country'           => $order->country(),
 			'terms_accepted_at' => $this->orderMeta( $order, CheckoutController::TERMS_META ),
-			'billing_address'   => $this->orderMeta( $order, CheckoutController::ADDRESS_META ),
+			'billing_address'   => $this->billingAddress( $order ),
 			'company_name'      => $this->orderMeta( $order, CheckoutController::COMPANY_META ),
 			'tax_id'            => $this->orderMeta( $order, CheckoutController::TAX_ID_META ),
 			'ip_address'        => $order->ipAddress(),
 			'items'             => array_map( array( $this, 'presentItem' ), $order->items() ),
 		);
+	}
+
+	/**
+	 * The stored billing address, with `state_name` added when the state is on the country's list.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param Order $order The order.
+	 * @return mixed The address array, or the stored value (null when none).
+	 */
+	private function billingAddress( Order $order ) {
+		$address = $this->orderMeta( $order, CheckoutController::ADDRESS_META );
+
+		if ( ! is_array( $address ) || ! isset( $address['state'] ) || ! is_string( $address['state'] ) ) {
+			return $address;
+		}
+
+		$name = Countries::regionName( (string) $order->country(), $address['state'] );
+
+		if ( null !== $name ) {
+			$address['state_name'] = $name;
+		}
+
+		return $address;
 	}
 
 	/**

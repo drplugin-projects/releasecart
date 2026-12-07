@@ -223,7 +223,7 @@ final class Schema {
 			// the hot-path table.
 			'licenses'           => <<<'SQL'
 			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-			license_key char(35) NOT NULL,
+			license_key varchar(64) NOT NULL,
 			status varchar(20) NOT NULL DEFAULT 'active',
 			product_id bigint(20) unsigned NOT NULL,
 			price_id bigint(20) unsigned DEFAULT NULL,
@@ -312,6 +312,7 @@ final class Schema {
 			auto tinyint(1) NOT NULL DEFAULT 0,
 			scope_type varchar(12) NOT NULL DEFAULT 'all',
 			category_ids longtext,
+			settings longtext,
 			created_at datetime NOT NULL,
 			updated_at datetime NOT NULL,
 			PRIMARY KEY  (id),

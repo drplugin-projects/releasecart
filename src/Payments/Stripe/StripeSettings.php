@@ -267,12 +267,12 @@ class StripeSettings {
 	public function setAccountCountry( string $mode, string $value ): void {
 		$this->assertValidMode( $mode );
 
-		$countries = $this->stripeSettings()['account_country'] ?? array();
+		$countries = $this->freshStripeSettings()['account_country'] ?? array();
 		$countries = is_array( $countries ) ? $countries : array();
 
 		$countries[ $mode ] = $value;
 
-		$this->writeStripeSetting( 'account_country', $countries );
+		$this->putStripeSetting( 'account_country', $countries );
 	}
 
 	/**
@@ -287,7 +287,7 @@ class StripeSettings {
 	public function clearAccountCountry( string $mode ): void {
 		$this->assertValidMode( $mode );
 
-		$countries = $this->stripeSettings()['account_country'] ?? array();
+		$countries = $this->freshStripeSettings()['account_country'] ?? array();
 
 		if ( ! is_array( $countries ) || ! array_key_exists( $mode, $countries ) ) {
 			return;
@@ -295,7 +295,207 @@ class StripeSettings {
 
 		unset( $countries[ $mode ] );
 
-		$this->writeStripeSetting( 'account_country', $countries );
+		$this->putStripeSetting( 'account_country', $countries );
+	}
+
+	/**
+	 * Get the trimmed publishable key for a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $mode Either 'test' or 'live'.
+	 * @return string|null
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function publishableKeyFor( string $mode ): ?string {
+		$this->assertValidMode( $mode );
+
+		$key = $this->stripeSettings()[ 'publishable_key_' . $mode ] ?? null;
+		$key = is_string( $key ) ? trim( $key ) : '';
+
+		return '' === $key ? null : $key;
+	}
+
+	/**
+	 * Get the stored account summary for a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $mode Either 'test' or 'live'.
+	 * @return array<string, mixed>|null The summary with its `checked_at` time, or null.
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function account( string $mode ): ?array {
+		$this->assertValidMode( $mode );
+
+		$account = $this->modeEntry( 'account', $mode );
+
+		return array() === $account ? null : $account;
+	}
+
+	/**
+	 * Store the account summary for a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string               $mode    Either 'test' or 'live'.
+	 * @param array<string, mixed> $account The summary with its `checked_at` time.
+	 * @return void
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function setAccount( string $mode, array $account ): void {
+		$this->assertValidMode( $mode );
+		$this->writeModeEntry( 'account', $mode, $account );
+	}
+
+	/**
+	 * Forget the account summary for a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $mode Either 'test' or 'live'.
+	 * @return void
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function clearAccount( string $mode ): void {
+		$this->assertValidMode( $mode );
+		$this->writeModeEntry( 'account', $mode, null );
+	}
+
+	/**
+	 * Get the webhook endpoint ReleaseCart manages in a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $mode Either 'test' or 'live'.
+	 * @return array{id: string, url: string, events: string[], api_version: string|null, created_at: int|null, duplicates: string[], secret_check: string|null}|null
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function webhookEndpoint( string $mode ): ?array {
+		$this->assertValidMode( $mode );
+
+		$stored = $this->modeEntry( 'webhook', $mode );
+		$id     = $stored['id'] ?? null;
+		$url    = $stored['url'] ?? null;
+
+		if ( ! is_string( $id ) || '' === $id || ! is_string( $url ) || '' === $url ) {
+			return null;
+		}
+
+		return array(
+			'id'           => $id,
+			'url'          => $url,
+			'events'       => self::stringList( $stored['events'] ?? null ),
+			'api_version'  => is_string( $stored['api_version'] ?? null ) ? $stored['api_version'] : null,
+			'created_at'   => is_int( $stored['created_at'] ?? null ) ? $stored['created_at'] : null,
+			'duplicates'   => self::stringList( $stored['duplicates'] ?? null ),
+			'secret_check' => is_string( $stored['secret_check'] ?? null ) ? $stored['secret_check'] : null,
+		);
+	}
+
+	/**
+	 * Store the webhook endpoint ReleaseCart manages in a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string               $mode     Either 'test' or 'live'.
+	 * @param array<string, mixed> $endpoint The endpoint state.
+	 * @return void
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function setWebhookEndpoint( string $mode, array $endpoint ): void {
+		$this->assertValidMode( $mode );
+		$this->writeModeEntry( 'webhook', $mode, $endpoint );
+	}
+
+	/**
+	 * Forget the webhook endpoint for a mode.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $mode Either 'test' or 'live'.
+	 * @return void
+	 * @throws PaymentException When $mode is invalid.
+	 */
+	public function clearWebhookEndpoint( string $mode ): void {
+		$this->assertValidMode( $mode );
+		$this->writeModeEntry( 'webhook', $mode, null );
+	}
+
+	/**
+	 * Drop this request's cached copies of the settings and the secrets.
+	 *
+	 * The autoloaded settings are read once per request, so a request that
+	 * waited for a lock would otherwise work from what it read before.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return void
+	 */
+	public function forgetCachedReads(): void {
+		wp_cache_delete( 'alloptions', 'options' );
+		wp_cache_delete( 'notoptions', 'options' );
+		wp_cache_delete( self::SETTINGS_OPTION, 'options' );
+
+		foreach ( array( 'test', 'live' ) as $mode ) {
+			wp_cache_delete( self::SECRET_KEY_OPTION_PREFIX . $mode, 'options' );
+			wp_cache_delete( self::WEBHOOK_SECRET_OPTION_PREFIX . $mode, 'options' );
+		}
+	}
+
+	/**
+	 * Read one mode's entry of a per-mode Stripe setting.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $key  The key inside ['payments']['stripe'].
+	 * @param string $mode Either 'test' or 'live'.
+	 * @return array<string, mixed> The entry, or an empty array.
+	 */
+	private function modeEntry( string $key, string $mode ): array {
+		$entries = $this->stripeSettings()[ $key ] ?? array();
+		$entry   = is_array( $entries ) ? ( $entries[ $mode ] ?? array() ) : array();
+
+		return is_array( $entry ) ? $entry : array();
+	}
+
+	/**
+	 * Write or remove one mode's entry of a per-mode Stripe setting.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string                    $key   The key inside ['payments']['stripe'].
+	 * @param string                    $mode  Either 'test' or 'live'.
+	 * @param array<string, mixed>|null $value The entry, or null to remove it.
+	 * @return void
+	 */
+	private function writeModeEntry( string $key, string $mode, ?array $value ): void {
+		$entries = $this->freshStripeSettings()[ $key ] ?? array();
+		$entries = is_array( $entries ) ? $entries : array();
+
+		if ( null === $value ) {
+			if ( ! array_key_exists( $mode, $entries ) ) {
+				return;
+			}
+
+			unset( $entries[ $mode ] );
+		} else {
+			$entries[ $mode ] = $value;
+		}
+
+		$this->putStripeSetting( $key, $entries );
+	}
+
+	/**
+	 * The strings of a stored list.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param mixed $value The stored value.
+	 * @return string[]
+	 */
+	private static function stringList( $value ): array {
+		return is_array( $value ) ? array_values( array_filter( $value, 'is_string' ) ) : array();
 	}
 
 	/**
@@ -327,6 +527,37 @@ class StripeSettings {
 	 * @return void
 	 */
 	private function writeStripeSetting( string $key, mixed $value ): void {
+		// Start from what the database holds now: a guided setup action spends
+		// seconds at Stripe, and another request may have saved meanwhile.
+		$this->forgetCachedReads();
+		$this->putStripeSetting( $key, $value );
+	}
+
+	/**
+	 * The Stripe settings as the database holds them now.
+	 *
+	 * Read this way before a write that changes one entry of a per-mode map.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function freshStripeSettings(): array {
+		$this->forgetCachedReads();
+
+		return $this->stripeSettings();
+	}
+
+	/**
+	 * Write one Stripe setting onto the settings as last read.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param string $key   The key inside ['payments']['stripe'].
+	 * @param mixed  $value The value to store.
+	 * @return void
+	 */
+	private function putStripeSetting( string $key, mixed $value ): void {
 		$settings = get_option( self::SETTINGS_OPTION, array() );
 
 		if ( ! is_array( $settings ) ) {

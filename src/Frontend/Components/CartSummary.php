@@ -19,6 +19,7 @@ use DrPlugin\WP\ReleaseCart\Frontend\RenderContext;
 use DrPlugin\WP\ReleaseCart\Orders\Cart;
 use DrPlugin\WP\ReleaseCart\Orders\CartLine;
 use DrPlugin\WP\ReleaseCart\Orders\CartService;
+use DrPlugin\WP\ReleaseCart\Orders\LineCharge;
 use DrPlugin\WP\ReleaseCart\Orders\OrderService;
 use DrPlugin\WP\ReleaseCart\Products\ProductPrice;
 use DrPlugin\WP\ReleaseCart\Products\ProductService;
@@ -241,7 +242,18 @@ class CartSummary extends AbstractComponent {
 				$notices[] = OrderService::quantityAdjustedNotice( $line->productName(), $quantity );
 			}
 
-			$subtotal = $line->unitAmount() * $quantity;
+			$unit     = $line->unitAmount();
+			$subtotal = $unit * $quantity;
+
+			// Show what the checkout will charge today, a free trial's 0 included.
+			if ( null !== $price ) {
+				$charge = LineCharge::forLine( $subtotal, $price, $quantity, $line->productId() );
+
+				if ( $charge !== $subtotal ) {
+					$subtotal = $charge;
+					$unit     = (int) round( $charge / max( 1, $quantity ) );
+				}
+			}
 
 			// A missing tier has no plan details.
 			$meta = ( $showPlanDetails && null !== $price ) ? TierMetaPresenter::lines( $price, $flags, $this->isLicensed( $line->productId() ) ) : array();
@@ -252,7 +264,7 @@ class CartSummary extends AbstractComponent {
 				'product_name'   => $line->productName(),
 				'price_name'     => $line->priceName(),
 				'quantity'       => $quantity,
-				'unit_amount'    => $this->money->format( $line->unitAmount() ),
+				'unit_amount'    => $this->money->format( $unit ),
 				'subtotal'       => $this->money->format( $subtotal ),
 				'subtotal_minor' => $subtotal,
 				'min'            => null !== $price ? $price->minQuantity() : 1,

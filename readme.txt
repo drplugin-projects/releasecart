@@ -4,17 +4,19 @@ Tags: digital downloads, sell digital products, software licensing, license keys
 Requires at least: 6.9
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 1.0.1
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Sell plugins and digital downloads with Stripe payments, license keys and an update server. ReleaseCart takes no commission on your sales.
+Sell plugins and digital downloads with Stripe: cards, Apple Pay and Google Pay. License keys and an update server. No commission on your sales.
 
 == Description ==
 
-ReleaseCart is a free WordPress plugin for selling plugins, themes and other digital products from your own site. It takes card payments through Stripe, issues a license key with each sale and runs an update server, so the plugins you sell get their updates on your customers' Plugins screen.
+ReleaseCart is a free WordPress plugin for selling plugins, themes and other digital products from your own site. It takes payments through Stripe: cards, Apple Pay, Google Pay and the other methods you turn on in your Stripe account, such as Klarna, iDEAL, Bancontact, Alipay and Cash App Pay. It issues a license key with each sale and runs an update server, so the plugins you sell get their updates on your customers' Plugins screen.
 
 ReleaseCart takes no commission and needs no license key of its own. Payments go to your own Stripe account.
+
+https://youtu.be/HS7-m1rSUQo
 
 = License keys for the software you sell =
 
@@ -30,8 +32,11 @@ Add the free [update client](https://drplugin.com/docs/releasecart/licensing/upd
 
 = Store features =
 
+* A setup wizard and a setup checklist on the ReleaseCart Dashboard
+* Guided Stripe setup: paste two keys, and ReleaseCart reads the account and creates the webhook endpoint
 * Products with pricing tiers, categories, tags and bundles
-* Card checkout with Stripe Elements, so card details never reach your server
+* Checkout with Stripe's Payment Element: cards, Apple Pay, Google Pay, Link, and methods that send the buyer to their bank or wallet, such as Klarna, iDEAL and Cash App Pay. Full card and bank account numbers never reach your server.
+* A buyer whose bank or wallet payment is cancelled or declined comes back to the checkout and can pay again on the same order
 * Guest checkout
 * Discount codes, percent or fixed, for all or chosen products, with a minimum order total, use limits and a date window
 * Automatic sales that need no code, with the old price struck through in the catalog
@@ -53,13 +58,15 @@ Guides for setup, license keys, the update client and the licensing REST API are
 
 = ReleaseCart Pro =
 
-[ReleaseCart Pro](https://drplugin.com/plugins/releasecart) is a separate plugin that adds to this one, so both stay active. It adds subscriptions through Stripe and PayPal, plan changes for Stripe subscribers, failed payment reminders, abandoned cart emails, EU and UK VAT on one-time sales, PDF invoices, signed license answers, offline and team licenses, release channels, an analytics dashboard, an affiliate program and imports from other stores.
+[ReleaseCart Pro](https://drplugin.com/plugins/releasecart-pro) is a separate plugin that adds to this one, so both stay active. It adds PayPal, Mollie, Razorpay and Authorize.net, subscriptions through each of them and Stripe, plan changes for Stripe subscribers, failed payment reminders, abandoned cart emails, EU and UK VAT, GST for sellers in India, PDF invoices and credit notes, signed license answers, offline and team licenses, release channels, an analytics dashboard, an affiliate program and imports from Easy Digital Downloads, License Manager for WooCommerce, SureCart and Lemon Squeezy.
 
 = External services =
 
 ReleaseCart connects to Stripe, and to webhook endpoints you add yourself. It makes no other outbound requests and sends no telemetry.
 
-**Stripe (payments).** When you connect a Stripe account, your server calls the Stripe API at api.stripe.com to read the account's country, save each buyer as a Stripe customer, and create and refund payments. It sends the buyer's name, email and billing address, the products bought, the amount, the currency and ReleaseCart's order and customer identifiers. On checkout pages the buyer's browser loads Stripe.js from js.stripe.com, so Stripe collects the card details directly. This happens only after you add Stripe keys: when you save them, at checkout or for a refund. See the [Stripe terms of service](https://stripe.com/legal) and [privacy policy](https://stripe.com/privacy).
+**Stripe (payments).** When you connect a Stripe account, your server calls the Stripe API at api.stripe.com. It reads the account's name, country, currency and charge status. It creates, lists, updates and deletes the webhook endpoint for your site, and sends your site's address and webhook URL, the event names, the API version and a marker that says ReleaseCart created it. It saves each buyer as a Stripe customer, and creates and refunds payments. For those it sends the buyer's name, email and billing address, the products bought, the amount, the currency and ReleaseCart's order and customer identifiers. On checkout pages the buyer's browser loads Stripe.js from js.stripe.com, so Stripe collects the payment details directly. On the page a buyer returns to after paying, Stripe.js reads the payment's status in the buyer's browser.
+
+None of this happens until you add Stripe keys. ReleaseCart calls Stripe when you connect or save keys, when you manage or disconnect the webhook, at checkout and for a refund. When you connect keys for another Stripe account, it deletes the old account's endpoint with the old key. The setup wizard's Payments step and the Payments settings check the endpoint's status at most once every two hours per mode, and read the account's details when ReleaseCart has none for the stored keys. Check again lists the account's endpoints. When the events ReleaseCart needs change, for example after an add-on is activated, it adds them to its endpoint in the background. See the [Stripe terms of service](https://stripe.com/legal) and [privacy policy](https://stripe.com/privacy).
 
 **Your webhook endpoints (optional).** If you add endpoints under ReleaseCart > Settings > Webhooks, ReleaseCart sends signed JSON notifications about orders, refunds, licenses and new customers to those URLs. They include customer email addresses and full license keys. Nothing is sent until you add an endpoint.
 
@@ -71,14 +78,14 @@ Bundled libraries: Action Scheduler 4.2.0 (GPLv3 or later), installed by Compose
 
 == Installation ==
 
-1. In WordPress, go to Plugins > Add New Plugin, search for "ReleaseCart", then install and activate it.
-2. Open ReleaseCart > Settings > General and set your store currency before you add products. Prices are not converted if you change it later.
-3. In your Stripe Dashboard, add a webhook endpoint at `https://your-site/wp-json/releasecart/v1/webhooks/stripe` with the events `payment_intent.succeeded`, `payment_intent.payment_failed` and `charge.refunded`. Then open ReleaseCart > Settings > Payments, add your Stripe keys and the endpoint's signing secret, and leave Stripe mode on Test.
-4. Check the storefront pages under ReleaseCart > Settings > General. Activation created them, and you can pick your own pages instead.
-5. Add a product with at least one pricing tier. Turn on Licensed product if you sell software.
+1. In WordPress, go to Plugins > Add New Plugin, search for "ReleaseCart", then install and activate it. The setup wizard opens. To come back to it later, open ReleaseCart > Setup or the checklist on the ReleaseCart Dashboard.
+2. Set your store currency on the wizard's first step, before you add products. Prices are not converted if you change it later.
+3. On the Payments step, paste your Stripe test publishable key and secret key, then click Connect. ReleaseCart reads the account and creates the webhook endpoint in Stripe. Live keys go under ReleaseCart > Settings > Payments.
+4. On the Checkout step, check the storefront pages. Activation created them, and you can pick your own pages instead.
+5. Add a product with at least one pricing tier, then publish it in the product editor. Turn on Licensed product if you sell software.
 6. Buy it with a Stripe test card, then check that the receipt email and the license key arrive.
 
-Live card payments need HTTPS.
+Stripe cannot reach a local site, so on one ReleaseCart creates no endpoint. Forward the events with the Stripe CLI and paste its signing secret under Enter keys by hand in the Payments settings. Live card payments need HTTPS. Apple Pay and Google Pay also need your domain registered in Stripe.
 
 == Frequently Asked Questions ==
 
@@ -100,19 +107,34 @@ No. `localhost`, hosts that end in `.test`, `.local` or `.dev`, hosts that start
 
 = What happens to updates if my store goes down? =
 
-The update client keeps using its last good answer for up to 72 hours. After that it shows no update until your store answers again. The customer's site keeps working.
+The update client keeps using the last answer your store sent for up to 72 hours. After that it shows no update until your store answers again. The customer's site keeps working.
 
 = Do I need a Stripe account? =
 
-Yes, for card payments. Stripe handles 3D Secure. ReleaseCart Pro adds PayPal.
+Yes. Stripe takes the payments and handles 3D Secure. ReleaseCart Pro adds PayPal, Mollie, Razorpay and Authorize.net as separate gateways.
+
+= Does ReleaseCart support Apple Pay and Google Pay? =
+
+Yes, through Stripe. Buyers can pay by card and with the methods you turn on in your Stripe Dashboard, such as Apple Pay, Google Pay and Link. Register your domain in Stripe so Apple Pay and Google Pay can show. Which methods you can offer depends on your Stripe account and its country. Stripe accounts in India cannot take Google Pay, and Stripe's payment form does not offer Link in India.
+
+= What does a buyer see after cancelling a payment at their bank? =
+
+The checkout page says the payment was not completed and shows Stripe's payment form again for the same order. The buyer can try again or choose another method, and no second order is made. The form stays for 24 hours after the order. After that, the page asks the buyer to add the items to the cart again.
 
 = Can buyers check out as guests? =
 
 Yes, it is on by default. When a guest later registers or signs in with the same email, ReleaseCart links their orders and licenses to the account.
 
-= Can I move my store from Easy Digital Downloads? =
+= Can I move my store from Easy Digital Downloads, License Manager for WooCommerce, SureCart or Lemon Squeezy? =
 
-Yes, with ReleaseCart Pro. It imports products, customers, orders, license keys and activations from Easy Digital Downloads 3.x, License Manager for WooCommerce and SureCart. Subscriptions, discount codes and download files are not imported.
+Yes, with ReleaseCart Pro. It imports products with their pricing tiers, customers, orders, and license keys with their activations. License keys come across unchanged, up to 64 characters. A dry run shows the counts before anything is written. Pro reads four sources:
+
+* Easy Digital Downloads 3.x on the same site, from its database tables, with EDD Software Licensing keys and the sites they are active on.
+* License Manager for WooCommerce on the same site, with the WooCommerce products and orders its licenses name. Keep it active during the import, because it decrypts the keys.
+* SureCart, through its API with your secret API token.
+* Lemon Squeezy, through its API with your API key. Subscription variants become recurring tiers. Pro also answers Lemon Squeezy's license requests, so your software needs only a new base URL, and a daily job keeps subscription licenses in step until 1 April 2027.
+
+Running subscriptions, discount codes and download files are not imported. A subscription's license comes across with its expiry date, and the subscriber subscribes again in your store.
 
 = Does ReleaseCart advertise ReleaseCart Pro? =
 
@@ -141,9 +163,35 @@ Yes, under `releasecart/v1`. The licensing routes are public and take the licens
 7. The Orders screen with statuses and a partly refunded order.
 8. Discount codes with uses and date windows.
 9. The sales report with gross, refunds and net by day.
-10. Stripe settings in test mode, with saved secrets masked.
+10. The Stripe panel, with test mode connected and its webhook endpoint.
+11. The setup wizard's Store details step.
 
 == Changelog ==
+
+= 1.1.0 =
+* A setup wizard opens once after you first activate ReleaseCart. It covers the store currency, the email sender, Stripe, checkout, the store pages and a first product. A store updated from 1.0.x is not sent to it.
+* The ReleaseCart Dashboard shows a setup checklist until every task is done or you dismiss it. A Setup item stays in the ReleaseCart menu while setup is open.
+* Guided Stripe setup: paste your publishable and secret keys and click Connect. ReleaseCart reads the account and creates the webhook endpoint in Stripe with the events it needs. The key fields are still there under Enter keys by hand.
+* A Stripe webhook is accepted with either mode's signing secret. While the store is live, an event that only the test secret verifies is recorded and ignored.
+* A guest checkout no longer changes the name on a customer record that already has one. The order keeps the name typed for it.
+* The Orders list and the Dashboard's latest orders show the name typed for each order first.
+* The Plugins screen shows an update's upgrade notice in ReleaseCart's row, from 1.1.0 on.
+* Other plugins' admin notices line up with ReleaseCart's screens.
+* A release, term or discount saved while its list was still loading now shows in the list.
+* The suggested privacy text says Stripe receives the buyer's payment details, not only card details.
+* After a buyer cancels a payment at their bank or wallet, or the bank declines it, the checkout page says the payment was not completed and shows Stripe's payment form again for the same order. Before, it thanked the buyer and the cart was already empty.
+* A payment that takes days to confirm, such as SEPA Direct Debit, shows as processing until Stripe confirms it.
+* The payment return page no longer thanks a buyer for an order it cannot find.
+* Saving a Stripe key while Stripe cannot be reached keeps the account's stored country, so a store in India keeps its required checkout fields.
+* Developers: a filter for what a checkout line charges today (`releasecart_checkout_line_charge`).
+* Developers: discounts can carry settings an add-on registers (`releasecart_discount_fields`).
+* A once-per-customer discount now also counts a subscription renewal that used it.
+* A refused checkout now shows the reason, such as a missing first name, instead of "One or more parameters were invalid."
+* Developers: an add-on panel on a Settings tab can register a typed value that a move to another tab would drop (`registerSettingsDraft`), so the move asks first.
+* For a buyer in India, the checkout's State field is a list of the states and Union territories, and a required choice when the billing address is required.
+* License keys can now be up to 64 characters long, so keys imported from other stores keep working. After importing such keys, do not go back to an earlier version.
+* Developers: `LicenseRepository::recountActivations()` sets a license's activation count from its active activations, not counting local sites.
+* The ReleaseCart Pro screen describes ReleaseCart Pro 1.1.0, and its links open the ReleaseCart Pro page at its new address.
 
 = 1.0.1 =
 * No IIS web.config in the packages folder. The update deletes the 1.0.0 file unless you changed it. The update server guide has IIS and NGINX rules.
@@ -157,3 +205,8 @@ Yes, under `releasecart/v1`. The licensing routes are public and take the licens
 
 = 1.0.0 =
 * First release.
+
+== Upgrade Notice ==
+
+= 1.1.0 =
+Using ReleaseCart Pro? Update ReleaseCart first, then ReleaseCart Pro. Pro 1.1.0 needs ReleaseCart 1.1.0 and waits until it is installed. Pro 1.0.x does not show the update to Pro 1.1.0: download it from your DrPlugin account.

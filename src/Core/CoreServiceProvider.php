@@ -13,6 +13,11 @@ namespace DrPlugin\WP\ReleaseCart\Core;
 defined( 'ABSPATH' ) || exit;
 
 use DrPlugin\WP\ReleaseCart\Database\Migrator;
+use DrPlugin\WP\ReleaseCart\Onboarding\ActivationRedirect;
+use DrPlugin\WP\ReleaseCart\Onboarding\ExistingStoreCheck;
+use DrPlugin\WP\ReleaseCart\Onboarding\OnboardingState;
+use DrPlugin\WP\ReleaseCart\Payments\Stripe\StripeSettings;
+use DrPlugin\WP\ReleaseCart\Products\ProductRepository;
 use DrPlugin\WP\ReleaseCart\Storage\LocalStorage;
 
 /**
@@ -32,12 +37,37 @@ final class CoreServiceProvider implements ServiceProvider {
 	 */
 	public function register( Container $container ): void {
 		$container->singleton(
+			OnboardingState::class,
+			static fn (): OnboardingState => new OnboardingState()
+		);
+		$container->singleton(
+			ExistingStoreCheck::class,
+			static fn ( Container $c ): ExistingStoreCheck => new ExistingStoreCheck(
+				$c->get( OnboardingState::class ),
+				$c->get( ProductRepository::class ),
+				$c->get( StripeSettings::class )
+			)
+		);
+		$container->singleton(
 			VersionUpgrade::class,
-			static fn ( Container $c ): VersionUpgrade => new VersionUpgrade( $c->get( LocalStorage::class ), RELEASECART_VERSION )
+			static fn ( Container $c ): VersionUpgrade => new VersionUpgrade(
+				$c->get( LocalStorage::class ),
+				RELEASECART_VERSION,
+				$c->get( ExistingStoreCheck::class )
+			)
+		);
+		$container->singleton(
+			ActivationRedirect::class,
+			static fn ( Container $c ): ActivationRedirect => new ActivationRedirect( $c->get( OnboardingState::class ) )
 		);
 		$container->singleton(
 			Activator::class,
-			static fn ( Container $c ): Activator => new Activator( $c->get( Migrator::class ), $c->get( VersionUpgrade::class ) )
+			static fn ( Container $c ): Activator => new Activator(
+				$c->get( Migrator::class ),
+				$c->get( VersionUpgrade::class ),
+				$c->get( OnboardingState::class ),
+				$c->get( ActivationRedirect::class )
+			)
 		);
 		$container->singleton(
 			Deactivator::class,

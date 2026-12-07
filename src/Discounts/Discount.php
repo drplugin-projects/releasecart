@@ -155,9 +155,20 @@ final class Discount {
 	private ?array $categoryIds;
 
 	/**
+	 * Values of the fields an add-on registers, keyed by field id.
+	 *
+	 * The default keeps a discount that a persistent object cache stored before
+	 * 1.1.0 readable, since such an object has no value for it.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private array $settings = array();
+
+	/**
 	 * Creates and validates a discount.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Takes `$settings`.
 	 *
 	 * @param int|null             $id              Primary key, if saved.
 	 * @param string               $code            Coupon code.
@@ -178,6 +189,7 @@ final class Discount {
 	 * @param bool                 $auto            Applies without a code.
 	 * @param DiscountScope|null   $scopeType       Scope, if automatic.
 	 * @param array<int, int>|null $categoryIds     Category ids, if scoped.
+	 * @param array<string, mixed> $settings        Registered field values. Non-string keys are dropped.
 	 *
 	 * @throws DiscountValidationException When any field-level invariant is broken.
 	 */
@@ -200,7 +212,8 @@ final class Discount {
 		?string $updatedAt,
 		bool $auto = false,
 		?DiscountScope $scopeType = null,
-		?array $categoryIds = null
+		?array $categoryIds = null,
+		array $settings = array()
 	) {
 		$code   = trim( $code );
 		$errors = array();
@@ -316,6 +329,8 @@ final class Discount {
 		$this->auto            = $auto;
 		$this->scopeType       = $scopeType;
 		$this->categoryIds     = $categoryIds;
+		// String keys only, so the column always holds a JSON object.
+		$this->settings = array_filter( $settings, 'is_string', ARRAY_FILTER_USE_KEY );
 	}
 
 	/**
@@ -381,7 +396,8 @@ final class Discount {
 			isset( $row['updated_at'] ) && null !== $row['updated_at'] ? (string) $row['updated_at'] : null,
 			(bool) ( $row['auto'] ?? false ),
 			DiscountScope::tryFrom( (string) ( $row['scope_type'] ?? DiscountScope::All->value ) ) ?? DiscountScope::All,
-			self::decodeCategoryIds( $row['category_ids'] ?? null )
+			self::decodeCategoryIds( $row['category_ids'] ?? null ),
+			self::decodeSettings( $row['settings'] ?? null )
 		);
 	}
 
@@ -389,11 +405,12 @@ final class Discount {
 	 * Converts the discount to repository columns.
 	 *
 	 * @since 1.0.0
+	 * @since 1.1.0 Adds `settings` when there are any.
 	 *
 	 * @return array<string, mixed> Column values.
 	 */
 	public function toRow(): array {
-		return array(
+		$row = array(
 			'code'              => $this->code,
 			'name'              => $this->name,
 			'type'              => $this->type->value,
@@ -411,6 +428,13 @@ final class Discount {
 			'scope_type'        => $this->scopeType->value,
 			'category_ids'      => null === $this->categoryIds ? null : wp_json_encode( array_values( $this->categoryIds ) ),
 		);
+
+		// Left out when empty, so a plain save still works before the column exists.
+		if ( array() !== $this->settings ) {
+			$row['settings'] = wp_json_encode( $this->settings );
+		}
+
+		return $row;
 	}
 
 	/**
@@ -690,6 +714,19 @@ final class Discount {
 	}
 
 	/**
+	 * Values of the fields an add-on registers, keyed by field id.
+	 *
+	 * Holds what was saved. A reader applies its own default for a missing key.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @return array<string, mixed>
+	 */
+	public function settings(): array {
+		return $this->settings;
+	}
+
+	/**
 	 * Validates and normalizes product ids.
 	 *
 	 * @since 1.0.0
@@ -797,5 +834,23 @@ final class Discount {
 	 */
 	private static function decodeCategoryIds( $value ): ?array {
 		return self::decodeProductIds( $value );
+	}
+
+	/**
+	 * Decodes stored settings. Anything but a JSON object reads as empty.
+	 *
+	 * @since 1.1.0
+	 *
+	 * @param mixed $value Raw column value.
+	 * @return array<string, mixed> The settings.
+	 */
+	private static function decodeSettings( $value ): array {
+		if ( null === $value || '' === $value ) {
+			return array();
+		}
+
+		$decoded = is_array( $value ) ? $value : json_decode( (string) $value, true );
+
+		return is_array( $decoded ) ? $decoded : array();
 	}
 }
