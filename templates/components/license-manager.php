@@ -52,11 +52,9 @@ defined( 'ABSPATH' ) || exit;
 
 		<?php if ( $data['show_activations'] ) : ?>
 			<div class="releasecart-license-manager__feedback" role="alert" aria-live="assertive" data-releasecart-feedback></div>
-			<noscript>
-				<p class="releasecart-license-manager__noscript">
-					<?php esc_html_e( 'Managing your site activations requires JavaScript. Please enable it to activate or deactivate sites.', 'releasecart' ); ?>
-				</p>
-			</noscript>
+			<p class="releasecart-license-manager__noscript" hidden>
+				<?php esc_html_e( 'Managing your site activations requires JavaScript. Please enable it to activate or deactivate sites.', 'releasecart' ); ?>
+			</p>
 		<?php endif; ?>
 
 		<ul class="releasecart-license-manager__list">

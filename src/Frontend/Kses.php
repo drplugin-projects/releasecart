@@ -187,15 +187,35 @@ final class Kses {
 	}
 
 	/**
-	 * Remove script and style elements with their content.
+	 * Remove script, style and noscript elements with their content.
 	 *
-	 * The kses passes remove these tags but keep their code as text.
+	 * Up to WordPress 7.1 kses removes script and style tags but keeps their code as text.
+	 * From 7.2 kses drops everything after a noscript, so a CAPTCHA's noscript fallback
+	 * would cut the form fields that follow it.
 	 *
-	 * @param string $html Markup that WordPress or another plugin printed.
-	 * @return string The markup without them, or unchanged if the pattern fails (kses still removes the tags).
+	 * @since 1.0.0
+	 * @since 1.1.1 Also removes noscript, and takes the elements to remove.
+	 *
+	 * @param string             $html     Markup that WordPress, another plugin or a template printed.
+	 * @param array<int, string> $elements Names of the elements to remove.
+	 * @return string The markup without them, or unchanged if the pattern fails.
 	 */
-	public static function stripElements( string $html ): string {
-		$stripped = preg_replace( '#<(script|style)(?=[\s/>])[^>]*>.*?</\1(?=[\s/>])[^>]*>#is', '', $html );
+	public static function stripElements( string $html, array $elements = array( 'script', 'style', 'noscript' ) ): string {
+		$found = false;
+
+		foreach ( $elements as $element ) {
+			if ( false !== stripos( $html, '<' . $element ) ) {
+				$found = true;
+				break;
+			}
+		}
+
+		if ( ! $found ) {
+			return $html;
+		}
+
+		$names    = implode( '|', array_map( static fn ( string $name ): string => preg_quote( $name, '#' ), $elements ) );
+		$stripped = preg_replace( '#<(' . $names . ')(?=[\s/>])[^>]*>.*?</\1(?=[\s/>])[^>]*>#is', '', $html );
 
 		return null !== $stripped ? $stripped : $html;
 	}

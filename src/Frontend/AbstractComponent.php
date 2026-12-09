@@ -35,6 +35,12 @@ abstract class AbstractComponent implements Component {
 	/**
 	 * Render the theme override or plugin template with its view data.
 	 *
+	 * WordPress 7.2's kses drops everything after a noscript, so a noscript a template
+	 * still prints goes with its content. A theme copy of an older template keeps the rest.
+	 *
+	 * @since 1.0.0
+	 * @since 1.1.1 Removes noscript elements.
+	 *
 	 * @param array<string, mixed> $data View data for the template.
 	 * @return string The rendered HTML, or '' when no template exists.
 	 */
@@ -52,7 +58,7 @@ abstract class AbstractComponent implements Component {
 		ob_start();
 		include $template;
 
-		return (string) ob_get_clean();
+		return Kses::stripElements( (string) ob_get_clean(), array( 'noscript' ) );
 	}
 
 	/**

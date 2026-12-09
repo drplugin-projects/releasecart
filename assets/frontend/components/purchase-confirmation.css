@@ -35,6 +35,13 @@
 	color: var(--releasecart-color-text-muted);
 }
 
+/* Show the note only when scripting is off. */
+@media (scripting: none) {
+	.releasecart-component .releasecart-purchase-confirmation__noscript[hidden] {
+		display: block;
+	}
+}
+
 .releasecart-purchase-confirmation__notice {
 	color: var(--releasecart-color-error);
 }

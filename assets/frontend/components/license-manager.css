@@ -23,6 +23,13 @@
 	min-height: 1.25em;
 }
 
+/* Show the note only when scripting is off. */
+@media (scripting: none) {
+	.releasecart-component .releasecart-license-manager__noscript[hidden] {
+		display: block;
+	}
+}
+
 .releasecart-license-manager__empty,
 .releasecart-license-manager__prompt {
 	color: var(--releasecart-color-text-muted);

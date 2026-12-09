@@ -582,6 +582,14 @@
 	font-size: var(--releasecart-font-size-sm);
 }
 
+/* Show the notes only when scripting is off. */
+@media (scripting: none) {
+	.releasecart-component .releasecart-checkout__noscript[hidden],
+	.releasecart-component .releasecart-checkout__discount-note[hidden] {
+		display: block;
+	}
+}
+
 /* Mark confirmation as a success state. */
 .releasecart-checkout__confirmation {
 	display: grid;

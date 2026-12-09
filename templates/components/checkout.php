@@ -500,11 +500,9 @@ defined( 'ABSPATH' ) || exit;
 						</div>
 					<?php endforeach; ?>
 					<div class="releasecart-checkout__errors" role="alert" aria-live="assertive"></div>
-					<noscript>
-						<p class="releasecart-checkout__noscript">
-							<?php esc_html_e( 'JavaScript is required to complete your payment securely. Please enable it and reload this page.', 'releasecart' ); ?>
-						</p>
-					</noscript>
+					<p class="releasecart-checkout__noscript" hidden>
+						<?php esc_html_e( 'JavaScript is required to complete your payment securely. Please enable it and reload this page.', 'releasecart' ); ?>
+					</p>
 				</div>
 			</form>
 			<?php endif; ?>

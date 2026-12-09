@@ -67,7 +67,5 @@ $releasecart_action_url     = (string) ( $data['action_url'] ?? '' );
 		</div>
 		<p class="releasecart-checkout__discount-error" data-releasecart-discount-error role="alert"<?php echo $releasecart_is_invalid ? '' : ' hidden'; ?>><?php echo $releasecart_is_invalid ? esc_html( $releasecart_discount_error ) : ''; ?></p>
 	</div>
-	<noscript>
-		<p class="releasecart-checkout__discount-note"><?php esc_html_e( 'You can apply or remove a discount code without JavaScript. Completing payment still requires JavaScript.', 'releasecart' ); ?></p>
-	</noscript>
+	<p class="releasecart-checkout__discount-note" hidden><?php esc_html_e( 'You can apply or remove a discount code without JavaScript. Completing payment still requires JavaScript.', 'releasecart' ); ?></p>
 </section>

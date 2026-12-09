@@ -66,11 +66,9 @@ defined( 'ABSPATH' ) || exit;
 					<a class="releasecart-button releasecart-button--primary" href="<?php echo esc_url( $data['retry_url'] ); ?>"><?php esc_html_e( 'Try again', 'releasecart' ); ?></a>
 				</p>
 			<?php endif; ?>
-			<noscript>
-				<p class="releasecart-purchase-confirmation__noscript">
-					<?php esc_html_e( 'Refresh this page in a few moments to see your receipt.', 'releasecart' ); ?>
-				</p>
-			</noscript>
+			<p class="releasecart-purchase-confirmation__noscript" hidden>
+				<?php esc_html_e( 'Refresh this page in a few moments to see your receipt.', 'releasecart' ); ?>
+			</p>
 		</div>
 
 	<?php elseif ( 'refunded' === $data['state'] ) : ?>

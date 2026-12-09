@@ -2,9 +2,9 @@
 Contributors: drplugin
 Tags: digital downloads, sell digital products, software licensing, license keys, license manager
 Requires at least: 6.9
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.1.0
+Stable tag: 1.1.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -168,6 +168,11 @@ Yes, under `releasecart/v1`. The licensing routes are public and take the licens
 
 == Changelog ==
 
+= 1.1.1 =
+* On WordPress 7.2, the checkout, the receipt page and the account page lost part of their content, such as the order summary, the total and the license list. They show it in full again. If a page cache serves these pages, clear it after the update.
+* Notes for visitors with JavaScript off no longer use a noscript element. A theme's copy of a component template still works, without its note.
+* Tested with WordPress 7.2.
+
 = 1.1.0 =
 * A setup wizard opens once after you first activate ReleaseCart. It covers the store currency, the email sender, Stripe, checkout, the store pages and a first product. A store updated from 1.0.x is not sent to it.
 * The ReleaseCart Dashboard shows a setup checklist until every task is done or you dismiss it. A Setup item stays in the ReleaseCart menu while setup is open.
@@ -207,6 +212,9 @@ Yes, under `releasecart/v1`. The licensing routes are public and take the licens
 * First release.
 
 == Upgrade Notice ==
+
+= 1.1.1 =
+Fixes the checkout and account pages on WordPress 7.2. Using ReleaseCart Pro? Update ReleaseCart first, then Pro. Pro 1.0.x does not show the update to Pro 1.1.1: download it from your DrPlugin account.
 
 = 1.1.0 =
 Using ReleaseCart Pro? Update ReleaseCart first, then ReleaseCart Pro. Pro 1.1.0 needs ReleaseCart 1.1.0 and waits until it is installed. Pro 1.0.x does not show the update to Pro 1.1.0: download it from your DrPlugin account.
