@@ -199,7 +199,9 @@ class ProductRepository {
 	/**
 	 * Update a product, its prices and bundle items.
 	 *
-	 * Bundle items can be replaced because they have no external references.
+	 * Bundle items can be replaced because they have no external references. Since
+	 * 1.2.0 the files column is left as stored: after create(), only updateFiles()
+	 * writes it, so a product read before an upload cannot put back the old list.
 	 *
 	 * @since 1.0.0
 	 *
@@ -234,7 +236,6 @@ class ProductRepository {
 				'description' => $row['description'],
 				'is_licensed' => $row['is_licensed'],
 				'update_slug' => $row['update_slug'],
-				'files'       => $this->encodeJson( $row['files'] ),
 				'settings'    => $this->encodeJson( $row['settings'] ),
 				'updated_at'  => gmdate( 'Y-m-d H:i:s' ),
 			),
@@ -249,6 +250,68 @@ class ProductRepository {
 		if ( '' !== $previousSlug && $previousSlug !== (string) $row['slug'] ) {
 			wp_cache_delete( $this->slugKey( $previousSlug ), self::CACHE_GROUP );
 		}
+	}
+
+	/**
+	 * Write a product's files list, and nothing else.
+	 *
+	 * The files routes and a product save write the list through here, under the
+	 * product's files lock.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int                              $id    The product id.
+	 * @param array<int, array<string, mixed>> $files The entries, in order.
+	 * @return void
+	 *
+	 * @throws ProductPersistenceException When the read or the write fails at the database.
+	 * @throws ProductNotFoundException    When the product no longer exists.
+	 */
+	public function updateFiles( int $id, array $files ): void {
+		$wpdb = $this->wpdb;
+		$slug = $this->fetchVar(
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Custom table; this class decides what to cache.
+			fn () => $wpdb->get_var( $wpdb->prepare( 'SELECT slug FROM %i WHERE id = %d', $this->productsTable(), $id ) )
+		);
+
+		// An update of no row is not an error to wpdb, so read first whether the row is there.
+		if ( null === $slug ) {
+			if ( '' !== (string) $wpdb->last_error ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+				throw new ProductPersistenceException( 'Failed to read a row of ' . $this->productsTable() . ' before its files write.' );
+			}
+
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+			throw ProductNotFoundException::forId( $id );
+		}
+
+		$this->updateWhere(
+			$this->productsTable(),
+			array( 'files' => $this->encodeJson( array_values( $files ) ) ),
+			array( 'id' => $id )
+		);
+
+		$this->forget( $id, '' );
+
+		if ( '' !== $slug ) {
+			wp_cache_delete( $this->slugKey( $slug ), self::CACHE_GROUP );
+		}
+	}
+
+	/**
+	 * Load a product from the database, past the cache.
+	 *
+	 * For reads under a lock, where another request may have just written.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int $id The product id.
+	 * @return Product|null The product, or null when it does not exist.
+	 */
+	public function findFresh( int $id ): ?Product {
+		wp_cache_delete( $this->idKey( $id ), self::CACHE_GROUP );
+
+		return $this->find( $id );
 	}
 
 	/**

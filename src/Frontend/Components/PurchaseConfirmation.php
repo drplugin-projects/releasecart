@@ -415,18 +415,23 @@ final class PurchaseConfirmation extends AbstractComponent {
 		$showLicenses  = (bool) $attrs['show_licenses'];
 		$showDownloads = (bool) $attrs['show_downloads'];
 
+		// Endpoints check ownership again when the buyer clicks a link.
+		$downloads = CustomerDownloads::forTemplates(
+			$showDownloads ? $this->downloads->entriesForOrder( $order, 6 * HOUR_IN_SECONDS ) : array()
+		);
+
 		return array(
-			'state'          => 'receipt',
-			'title'          => (string) $attrs['title'],
-			'order_ref'      => (int) $order->id(),
-			'date'           => $this->orderDate( $order ),
-			'items'          => $items,
-			'total'          => $this->money->format( $order->total(), $currency ),
-			'show_licenses'  => $showLicenses,
-			'show_downloads' => $showDownloads,
-			'licenses'       => $showLicenses ? $this->licenseRows( $order ) : array(),
-			// Endpoints check ownership again when the buyer clicks a link.
-			'downloads'      => $showDownloads ? $this->downloads->entriesForOrder( $order, 6 * HOUR_IN_SECONDS ) : array(),
+			'state'                 => 'receipt',
+			'title'                 => (string) $attrs['title'],
+			'order_ref'             => (int) $order->id(),
+			'date'                  => $this->orderDate( $order ),
+			'items'                 => $items,
+			'total'                 => $this->money->format( $order->total(), $currency ),
+			'show_licenses'         => $showLicenses,
+			'show_downloads'        => $showDownloads,
+			'licenses'              => $showLicenses ? $this->licenseRows( $order ) : array(),
+			'downloads'             => $downloads['downloads'],
+			'unavailable_downloads' => $downloads['unavailable_downloads'],
 		);
 	}
 
@@ -562,37 +567,41 @@ final class PurchaseConfirmation extends AbstractComponent {
 		$showDownloads = (bool) $attrs['show_downloads'];
 
 		return array(
-			'state'          => 'receipt',
-			'title'          => (string) $attrs['title'],
-			'order_ref'      => 1042,
-			'date'           => (string) date_i18n( (string) get_option( 'date_format' ), 1_722_506_400 ),
-			'items'          => array(
+			'state'                 => 'receipt',
+			'title'                 => (string) $attrs['title'],
+			'order_ref'             => 1042,
+			'date'                  => (string) date_i18n( (string) get_option( 'date_format' ), 1_722_506_400 ),
+			'items'                 => array(
 				array(
 					'name'       => __( 'Sample product', 'releasecart' ),
 					'quantity'   => 1,
 					'line_total' => $this->money->format( 4900 ),
 				),
 			),
-			'total'          => $this->money->format( 4900 ),
-			'show_licenses'  => $showLicenses,
-			'show_downloads' => $showDownloads,
-			'licenses'       => $showLicenses ? array(
+			'total'                 => $this->money->format( 4900 ),
+			'show_licenses'         => $showLicenses,
+			'show_downloads'        => $showDownloads,
+			'licenses'              => $showLicenses ? array(
 				array(
 					'product_name' => __( 'Sample product', 'releasecart' ),
 					'license_key'  => 'RELEASECART-XXXX-XXXX-XXXX-XXXX',
 				),
 			) : array(),
-			'downloads'      => $showDownloads ? array(
+			'downloads'             => $showDownloads ? array(
 				array(
 					'product_name' => __( 'Sample product', 'releasecart' ),
 					'files'        => array(
 						array(
-							'label'        => __( 'Download (.zip)', 'releasecart' ),
-							'download_url' => '#',
+							'label'           => __( 'Download (.zip)', 'releasecart' ),
+							'download_url'    => '#',
+							'downloads_left'  => 3,
+							'available_until' => null,
 						),
 					),
+					'unavailable'  => array(),
 				),
 			) : array(),
+			'unavailable_downloads' => array(),
 		);
 	}
 }

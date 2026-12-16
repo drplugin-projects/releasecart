@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
 use DrPlugin\WP\ReleaseCart\Frontend\ProductUrlProvider;
 use DrPlugin\WP\ReleaseCart\Products\BundleItem;
 use DrPlugin\WP\ReleaseCart\Products\Fields\ProductFieldRegistry;
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFile;
 use DrPlugin\WP\ReleaseCart\Products\Product;
 use DrPlugin\WP\ReleaseCart\Products\ProductException;
 use DrPlugin\WP\ReleaseCart\Products\ProductNotFoundException;
@@ -318,6 +319,8 @@ final class ProductsController extends AbstractRestController {
 		} catch ( ProductNotFoundException $e ) {
 			// Lost a race with a concurrent delete; report it as already gone.
 			return $this->notFound();
+		} catch ( ProductPersistenceException $e ) {
+			return $this->serverError( __( 'The product could not be deleted. Please try again.', 'releasecart' ) );
 		}
 
 		return new WP_REST_Response(
@@ -640,7 +643,7 @@ final class ProductsController extends AbstractRestController {
 				'validate_callback' => 'rest_validate_request_arg',
 			),
 			'files'        => array(
-				'description'       => __( 'Downloadable file references (storage pointers).', 'releasecart' ),
+				'description'       => __( 'Downloadable files, in order. A save changes their labels and order, and can add or drop pointers to files stored elsewhere. Uploads go through the files routes.', 'releasecart' ),
 				'type'              => 'array',
 				'sanitize_callback' => array( $this, 'sanitizeDeep' ),
 				'validate_callback' => 'rest_validate_request_arg',
@@ -784,7 +787,7 @@ final class ProductsController extends AbstractRestController {
 			'description'  => $product->description(),
 			'is_licensed'  => $product->isLicensed(),
 			'update_slug'  => $product->updateSlug(),
-			'files'        => $product->files(),
+			'files'        => array_map( static fn ( array $file ): array => ProductFilesController::presentFile( ProductFile::fromArray( $file ) ), $product->files() ),
 			'settings'     => (object) $product->settings(),
 			'prices'       => array_map( fn ( ProductPrice $price ): array => $this->presentPrice( $price, $product ), $product->prices() ),
 			'bundle_items' => array_map( array( $this, 'presentBundleItem' ), $product->bundleItems() ),

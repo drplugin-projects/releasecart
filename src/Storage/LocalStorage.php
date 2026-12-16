@@ -69,11 +69,36 @@ WEBCONFIG;
 	private const RESERVED_GUARD_FILES = array( '.htaccess', 'web.config', 'index.html' );
 
 	/**
+	 * Bytes read and sent at a time.
+	 *
+	 * @var int
+	 */
+	private const CHUNK_BYTES = 1048576;
+
+	/**
 	 * Cached packages root.
 	 *
 	 * @var string|null
 	 */
 	private ?string $root = null;
+
+	/**
+	 * Output handling around a stream.
+	 *
+	 * @var StreamOutput
+	 */
+	private StreamOutput $output;
+
+	/**
+	 * Set the output handling of streams.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param StreamOutput|null $output What a stream does to PHP's output; PhpStreamOutput by default.
+	 */
+	public function __construct( ?StreamOutput $output = null ) {
+		$this->output = $output ?? new PhpStreamOutput();
+	}
 
 	/**
 	 * Unique provider identifier stored alongside file references.
@@ -173,7 +198,10 @@ WEBCONFIG;
 	/**
 	 * Stream the object to the current HTTP response.
 	 *
+	 * Sent in 1 MB chunks after the output buffers are cleared, so a large file is never held in memory.
+	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 Sends 1 MB chunks through the output seam.
 	 *
 	 * @param string $key Provider-scoped object key.
 	 * @return bool True once the file has been streamed; false when the key does not exist.
@@ -185,13 +213,37 @@ WEBCONFIG;
 			return false;
 		}
 
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- A chunked read; WP_Filesystem has no streaming read.
+		$handle = fopen( $path, 'rb' );
+
+		if ( false === $handle ) {
+			return false;
+		}
+
+		$this->output->prepare();
+
 		if ( ! headers_sent() ) {
 			header( 'Content-Type: application/octet-stream' );
 			header( 'Content-Length: ' . (string) filesize( $path ) );
 		}
 
-		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Streams the package to the response; WP_Filesystem has no streaming read.
-		readfile( $path );
+		while ( ! feof( $handle ) ) {
+			// fread() can return less than asked; this reads the whole chunk.
+			$chunk = stream_get_contents( $handle, self::CHUNK_BYTES );
+
+			if ( false === $chunk ) {
+				break;
+			}
+
+			if ( '' !== $chunk ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The file's bytes, sent as an attachment.
+				echo $chunk;
+				$this->output->flush();
+			}
+		}
+
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Closes the handle opened above.
+		fclose( $handle );
 
 		return true;
 	}

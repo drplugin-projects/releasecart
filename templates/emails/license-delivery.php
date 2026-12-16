@@ -11,6 +11,7 @@
  *     @type string $license_key License key.
  *     @type string $expires_at Expiry date.
  *     @type array<int, array<string, mixed>> $downloads Download entries.
+ *     @type string $order_url The order's receipt address, or '' (since 1.2.0).
  * }
  */
 
@@ -20,6 +21,7 @@ $releasecart_product   = (string) ( $data['product_name'] ?? '' );
 $releasecart_key       = (string) ( $data['license_key'] ?? '' );
 $releasecart_expires   = (string) ( $data['expires_at'] ?? '' );
 $releasecart_downloads = is_array( $data['downloads'] ?? null ) ? $data['downloads'] : array();
+$releasecart_order_url = (string) ( $data['order_url'] ?? '' );
 ?>
 <h2 style="margin:0 0 16px; font-size:18px; font-weight:600; color:#1f2933;">
 	<?php esc_html_e( 'Your license key', 'releasecart' ); ?>
@@ -77,4 +79,10 @@ $releasecart_downloads = is_array( $data['downloads'] ?? null ) ? $data['downloa
 			<?php endforeach; ?>
 		</ul>
 	<?php endforeach; ?>
+<?php endif; ?>
+
+<?php if ( '' !== $releasecart_order_url ) : ?>
+	<p style="margin:16px 0 0; color:#52606d;">
+		<a href="<?php echo esc_url( $releasecart_order_url ); ?>" style="color:#2563eb; text-decoration:underline;"><?php esc_html_e( 'View your order', 'releasecart' ); ?></a>
+	</p>
 <?php endif; ?>

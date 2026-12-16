@@ -29,6 +29,7 @@ import TermsPanel from './TermsPanel';
  * @param {Function} props.update       Update one top-level form field.
  * @param {Function} props.onToggleTerm Add or remove a term id in a taxonomy's selection.
  * @param {boolean}  props.isSaving     Whether a save is in flight.
+ * @param {boolean}  [props.isHeld]     Whether another request holds the save, such as a file upload.
  * @param {Function} props.onSave       Submit the form.
  * @param {Element}  props.mediaPanels  The registered media panel node, or a falsy value when none.
  * @return {Element} The sidebar element.
@@ -38,6 +39,7 @@ export default function PublishSidebar( {
 	update,
 	onToggleTerm,
 	isSaving,
+	isHeld = false,
 	onSave,
 	mediaPanels,
 } ) {
@@ -71,7 +73,7 @@ export default function PublishSidebar( {
 						<Button
 							variant="primary"
 							isBusy={ isSaving }
-							disabled={ isSaving }
+							disabled={ isSaving || isHeld }
 							onClick={ onSave }
 						>
 							{ __( 'Save product', 'releasecart' ) }

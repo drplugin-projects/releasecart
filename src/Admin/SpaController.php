@@ -20,6 +20,7 @@ use DrPlugin\WP\ReleaseCart\Discounts\Fields\DiscountFieldRegistry;
 use DrPlugin\WP\ReleaseCart\Onboarding\OnboardingState;
 use DrPlugin\WP\ReleaseCart\Products\Fields\CoreProductFields;
 use DrPlugin\WP\ReleaseCart\Products\Fields\ProductFieldRegistry;
+use DrPlugin\WP\ReleaseCart\Products\Files\FileTypes;
 use DrPlugin\WP\ReleaseCart\Upsell\Dismissals;
 use DrPlugin\WP\ReleaseCart\Upsell\ProFeatures;
 use DrPlugin\WP\ReleaseCart\Upsell\ProStatus;
@@ -259,6 +260,7 @@ class SpaController implements Hookable {
 	 *
 	 * @since 1.0.0
 	 * @since 1.1.0 Carries `setup`, whether setup is open and its status, and `discountFields`.
+	 * @since 1.2.0 Carries `uploads`, the upload limit in bytes and the product file extensions.
 	 *
 	 * @return array<string, mixed> The boot payload.
 	 */
@@ -320,6 +322,11 @@ class SpaController implements Hookable {
 			'setup'          => array(
 				'open'   => $this->onboarding->isOpen(),
 				'status' => $this->onboarding->status(),
+			),
+			// The Files tab refuses a file over the limit, or of another type, before it sends it.
+			'uploads'        => array(
+				'maxSize'    => (int) wp_max_upload_size(),
+				'extensions' => ( new FileTypes() )->extensions(),
 			),
 		);
 

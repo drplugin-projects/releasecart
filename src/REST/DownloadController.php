@@ -22,8 +22,12 @@ use DrPlugin\WP\ReleaseCart\Licensing\LicenseRepository;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseStatus;
 use DrPlugin\WP\ReleaseCart\Orders\Order;
+use DrPlugin\WP\ReleaseCart\Orders\OrderItem;
 use DrPlugin\WP\ReleaseCart\Orders\OrderRepository;
 use DrPlugin\WP\ReleaseCart\Orders\OrderStatus;
+use DrPlugin\WP\ReleaseCart\Products\Files\DownloadAccess;
+use DrPlugin\WP\ReleaseCart\Products\Files\DownloadHeaders;
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFile;
 use DrPlugin\WP\ReleaseCart\Products\Product;
 use DrPlugin\WP\ReleaseCart\Products\ProductRepository;
 use DrPlugin\WP\ReleaseCart\Storage\StorageException;
@@ -120,9 +124,23 @@ final class DownloadController extends AbstractRestController {
 	private Logger $logger;
 
 	/**
-	 * File staged for the serve filter, or null.
+	 * Download limits and expiry.
 	 *
-	 * @var array{provider: string, key: string, filename: string}|null
+	 * @var DownloadAccess
+	 */
+	private DownloadAccess $access;
+
+	/**
+	 * Sends one header line.
+	 *
+	 * @var callable(string): void
+	 */
+	private $emitHeader;
+
+	/**
+	 * File staged for the serve filter, or null. A HEAD request gets headers only.
+	 *
+	 * @var array{provider: string, key: string, filename: string, head?: bool}|null
 	 */
 	private ?array $pendingStream = null;
 
@@ -130,6 +148,7 @@ final class DownloadController extends AbstractRestController {
 	 * Wire the controller.
 	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 Takes the download limits and an optional header emitter.
 	 *
 	 * @param PackageSigner      $signer     Signed URL verification and minting.
 	 * @param LicenseRepository  $licenses   License reads.
@@ -141,6 +160,9 @@ final class DownloadController extends AbstractRestController {
 	 * @param StorageManager     $storage    Storage provider resolution.
 	 * @param Logger             $logger     Download audit logging.
 	 * @param CustomerDownloads  $downloads  The shared purchased-file assembler.
+	 * @param DownloadAccess     $access     Download limits and expiry.
+	 * @param callable|null      $emitHeader Sends one header line. The default calls header() while no
+	 *                                       header has been sent; tests pass a recorder.
 	 */
 	public function __construct(
 		PackageSigner $signer,
@@ -152,7 +174,9 @@ final class DownloadController extends AbstractRestController {
 		CustomerRepository $customers,
 		StorageManager $storage,
 		Logger $logger,
-		CustomerDownloads $downloads
+		CustomerDownloads $downloads,
+		DownloadAccess $access,
+		?callable $emitHeader = null
 	) {
 		$this->signer     = $signer;
 		$this->licenses   = $licenses;
@@ -164,6 +188,12 @@ final class DownloadController extends AbstractRestController {
 		$this->storage    = $storage;
 		$this->logger     = $logger;
 		$this->downloads  = $downloads;
+		$this->access     = $access;
+		$this->emitHeader = $emitHeader ?? static function ( string $line ): void {
+			if ( ! headers_sent() ) {
+				header( $line );
+			}
+		};
 	}
 
 	/**
@@ -321,6 +351,7 @@ final class DownloadController extends AbstractRestController {
 	 * Stage delivery of a package whose grant verifyPackageGrant() accepted.
 	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 A HEAD gets the headers only, and is not logged.
 	 *
 	 * @param WP_REST_Request $request The incoming request.
 	 * @return WP_REST_Response|WP_Error The staged delivery response, or an error envelope.
@@ -359,9 +390,10 @@ final class DownloadController extends AbstractRestController {
 			$release->version()
 		);
 
-		$staged = $this->stageDelivery( $release->storageProvider(), $release->storageKey(), $filename );
+		$head   = 'HEAD' === $request->get_method();
+		$staged = $this->stageDelivery( $release->storageProvider(), $release->storageKey(), $filename, $head );
 
-		if ( $staged instanceof WP_Error ) {
+		if ( $staged instanceof WP_Error || $head ) {
 			return $staged;
 		}
 
@@ -395,7 +427,11 @@ final class DownloadController extends AbstractRestController {
 	/**
 	 * Stage delivery of an order file whose grant verifyOrderFileGrant() accepted.
 	 *
+	 * The file's limit and expiry are checked first. A GET that passes counts one
+	 * download; a HEAD gets the headers only and is not counted.
+	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 Checks and counts download limits, and names the file by its stored name.
 	 *
 	 * @param WP_REST_Request $request The incoming request.
 	 * @return WP_REST_Response|WP_Error The staged delivery response, or an error envelope.
@@ -405,6 +441,7 @@ final class DownloadController extends AbstractRestController {
 		$itemId     = (int) $request->get_param( 'item' );
 		$customerId = (int) $request->get_param( 'customer' );
 		$token      = trim( (string) $request->get_param( 'token' ) );
+		$head       = 'HEAD' === $request->get_method();
 
 		try {
 			$order = $this->orders->find( $orderId );
@@ -419,25 +456,45 @@ final class DownloadController extends AbstractRestController {
 				return $this->forbidden();
 			}
 
-			$file = $this->resolveOrderFile( $order, $itemId, $token );
+			$found = $this->resolveOrderFile( $order, $itemId, $token );
+
+			if ( null === $found ) {
+				// The item is not on this order or the product's files changed
+				// since the URL was minted; a fresh /me/downloads list recovers.
+				return $this->notFound();
+			}
+
+			$verdict = $this->access->verdict(
+				$order,
+				$found['item'],
+				$found['product'],
+				$found['file'],
+				new DateTimeImmutable( 'now', new DateTimeZone( 'UTC' ) )
+			);
 		} catch ( Throwable $t ) {
 			return $this->serverError();
 		}
 
-		if ( null === $file ) {
-			// The item is not on this order or the product's files changed
-			// since the URL was minted; a fresh /me/downloads list recovers.
-			return $this->notFound();
+		if ( ! $verdict['available'] ) {
+			return $this->limitError( (string) $verdict['reason'] );
 		}
 
-		$staged = $this->stageDelivery(
-			$file['provider'],
-			$file['key'],
-			'' !== $file['label'] ? $file['label'] : basename( $file['key'] )
-		);
+		$file   = $found['file'];
+		$staged = $this->stageDelivery( $file->provider(), $file->key(), $file->name(), $head );
 
-		if ( $staged instanceof WP_Error ) {
+		if ( $staged instanceof WP_Error || $head ) {
 			return $staged;
+		}
+
+		try {
+			$this->access->record( $order, $found['item'], $file );
+		} catch ( Throwable $t ) {
+			// A count that cannot be written must not stop a paid download.
+			$this->logger->log(
+				'error',
+				'Download count failed: ' . $t->getMessage(),
+				array( 'order_id' => $orderId )
+			);
 		}
 
 		$this->logger->log(
@@ -485,6 +542,7 @@ final class DownloadController extends AbstractRestController {
 	 * Serve a staged file after REST dispatch.
 	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 Sends the headers through the emitter, with no-store; a HEAD gets no body.
 	 *
 	 * @param bool  $served Whether something already served the response.
 	 * @param mixed $result The dispatched result (unused; filter signature).
@@ -498,9 +556,12 @@ final class DownloadController extends AbstractRestController {
 		$pending             = $this->pendingStream;
 		$this->pendingStream = null;
 
-		if ( ! headers_sent() ) {
-			header( 'Content-Disposition: attachment; filename="' . sanitize_file_name( $pending['filename'] ) . '"' );
-			header( 'X-Robots-Tag: noindex, nofollow' );
+		foreach ( DownloadHeaders::lines( $pending['filename'] ) as $line ) {
+			( $this->emitHeader )( $line );
+		}
+
+		if ( ! empty( $pending['head'] ) ) {
+			return true;
 		}
 
 		try {
@@ -526,9 +587,10 @@ final class DownloadController extends AbstractRestController {
 	 * @param string $providerId The storage provider id.
 	 * @param string $key        The provider-scoped object key.
 	 * @param string $filename   The client-facing download filename.
+	 * @param bool   $head       Whether only the headers are sent.
 	 * @return WP_REST_Response|WP_Error The staged 200 or redirect 302, or a generic 500.
 	 */
-	private function stageDelivery( string $providerId, string $key, string $filename ) {
+	private function stageDelivery( string $providerId, string $key, string $filename, bool $head = false ) {
 		try {
 			$provider = $this->storage->for( $providerId );
 
@@ -563,6 +625,7 @@ final class DownloadController extends AbstractRestController {
 			'provider' => $providerId,
 			'key'      => $key,
 			'filename' => $filename,
+			'head'     => $head,
 		);
 
 		return new WP_REST_Response( null, 200 );
@@ -609,10 +672,14 @@ final class DownloadController extends AbstractRestController {
 	 * Resolve an order-file token back to a current product file of the
 	 * given order item.
 	 *
+	 * A token names the file's id since 1.2.0, or the stored object before it.
+	 * An entry stored before 1.2.0 takes its id from the start of that object's
+	 * token, and a replacement keeps the id, so such a link follows the replacement.
+	 *
 	 * @param Order  $order  The delivering order.
 	 * @param int    $itemId The order item id from the grant.
 	 * @param string $token  The file token from the grant.
-	 * @return array{provider: string, key: string, label: string}|null The file, or null.
+	 * @return array{item: OrderItem, product: Product, file: ProductFile}|null The file, or null.
 	 */
 	private function resolveOrderFile( Order $order, int $itemId, string $token ): ?array {
 		foreach ( $order->items() as $item ) {
@@ -621,12 +688,15 @@ final class DownloadController extends AbstractRestController {
 			}
 
 			foreach ( $this->deliverableProducts( $item->productId() ) as $product ) {
-				foreach ( $product->files() as $file ) {
-					if ( hash_equals( $this->fileToken( $file ), $token ) ) {
+				foreach ( ProductFile::listFromArray( $product->files() ) as $file ) {
+					if ( hash_equals( $file->grantToken(), $token )
+						|| hash_equals( $file->pointerToken(), $token )
+						|| hash_equals( $file->id(), substr( $token, 0, 32 ) )
+					) {
 						return array(
-							'provider' => (string) $file['provider'],
-							'key'      => (string) $file['key'],
-							'label'    => (string) ( $file['label'] ?? '' ),
+							'item'    => $item,
+							'product' => $product,
+							'file'    => $file,
 						);
 					}
 				}
@@ -669,16 +739,6 @@ final class DownloadController extends AbstractRestController {
 	}
 
 	/**
-	 * Build a file token pinned to its provider and key.
-	 *
-	 * @param array<string, mixed> $file The product file reference.
-	 * @return string The 64-hex token.
-	 */
-	private function fileToken( array $file ): string {
-		return hash( 'sha256', (string) ( $file['provider'] ?? '' ) . '|' . (string) ( $file['key'] ?? '' ) );
-	}
-
-	/**
 	 * Map a signer verdict to its refusal envelope, or null when valid.
 	 *
 	 * @param string $verdict A PackageSigner VERDICT_* value.
@@ -702,6 +762,28 @@ final class DownloadController extends AbstractRestController {
 		}
 
 		return null;
+	}
+
+	/**
+	 * The 403 for a file past its download limit or expiry.
+	 *
+	 * @param string $reason A DownloadAccess REASON_* value.
+	 * @return WP_Error The envelope.
+	 */
+	private function limitError( string $reason ): WP_Error {
+		if ( DownloadAccess::REASON_EXPIRED === $reason ) {
+			return $this->error(
+				'releasecart_download_expired',
+				__( 'This file is no longer available to download.', 'releasecart' ),
+				403
+			);
+		}
+
+		return $this->error(
+			'releasecart_download_limit',
+			__( 'You have reached the download limit for this file.', 'releasecart' ),
+			403
+		);
 	}
 
 	/**

@@ -83,11 +83,12 @@ final class DownloadsList extends AbstractComponent {
 		$showUpdates = (bool) $attrs['show_updates'];
 
 		$data = array(
-			'title'        => (string) $attrs['title'],
-			'show_updates' => $showUpdates,
-			'login_url'    => '',
-			'downloads'    => array(),
-			'updates'      => array(),
+			'title'                 => (string) $attrs['title'],
+			'show_updates'          => $showUpdates,
+			'login_url'             => '',
+			'downloads'             => array(),
+			'unavailable_downloads' => array(),
+			'updates'               => array(),
 		);
 
 		// Show a sample list instead of a login prompt in the editor.
@@ -109,13 +110,13 @@ final class DownloadsList extends AbstractComponent {
 			// Download endpoints check access again when the link is used.
 			$ttl = 6 * HOUR_IN_SECONDS;
 
-			$data['downloads'] = $this->downloads->purchasedFileEntries( $customer, 1, $ttl );
-			$data['updates']   = $showUpdates
+			$data            = array_merge( $data, CustomerDownloads::forTemplates( $this->downloads->purchasedFileEntries( $customer, 1, $ttl ) ) );
+			$data['updates'] = $showUpdates
 				? $this->downloads->updateEntries( $customer, $ttl )
 				: array();
 		}
 
-		$hasContent = array() !== $data['downloads'] || array() !== $data['updates'];
+		$hasContent = array() !== $data['downloads'] || array() !== $data['unavailable_downloads'] || array() !== $data['updates'];
 
 		// Show sample data for an empty editor preview.
 		if ( ! $hasContent && $ctx->isEditorPreview() ) {
@@ -136,22 +137,26 @@ final class DownloadsList extends AbstractComponent {
 	 */
 	private function sampleData( string $title, bool $showUpdates ): array {
 		return array(
-			'state'        => 'list',
-			'title'        => $title,
-			'show_updates' => $showUpdates,
-			'login_url'    => '',
-			'downloads'    => array(
+			'state'                 => 'list',
+			'title'                 => $title,
+			'show_updates'          => $showUpdates,
+			'login_url'             => '',
+			'downloads'             => array(
 				array(
 					'product_name' => __( 'Sample product', 'releasecart' ),
 					'files'        => array(
 						array(
-							'label'        => __( 'Download (.zip)', 'releasecart' ),
-							'download_url' => '#',
+							'label'           => __( 'Download (.zip)', 'releasecart' ),
+							'download_url'    => '#',
+							'downloads_left'  => 3,
+							'available_until' => null,
 						),
 					),
+					'unavailable'  => array(),
 				),
 			),
-			'updates'      => $showUpdates ? array(
+			'unavailable_downloads' => array(),
+			'updates'               => $showUpdates ? array(
 				array(
 					'product_name' => __( 'Sample product', 'releasecart' ),
 					'version'      => '2.1.0',

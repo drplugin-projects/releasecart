@@ -4,7 +4,7 @@ Tags: digital downloads, sell digital products, software licensing, license keys
 Requires at least: 6.9
 Tested up to: 7.2
 Requires PHP: 8.1
-Stable tag: 1.1.1
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -30,18 +30,23 @@ Upload a release with its version number and changelog. Sites with a valid licen
 
 Add the free [update client](https://drplugin.com/docs/releasecart/licensing/update-client) to the plugin you sell to connect it to your store.
 
+= Files for any product =
+
+Upload the files buyers download on the product's Files tab: a PDF, an ebook, a template pack, a design file or an installer. A product sells with or without a license key. You can set a download limit and an expiry in days for each product, and a change applies to orders already placed. Buyers get their files from the receipt email, the receipt page and their account, through signed links that expire. The email's View your order link gives them fresh links.
+
 = Store features =
 
 * A setup wizard and a setup checklist on the ReleaseCart Dashboard
 * Guided Stripe setup: paste two keys, and ReleaseCart reads the account and creates the webhook endpoint
 * Products with pricing tiers, categories, tags and bundles
+* Product files with a download limit and an expiry per product
 * Checkout with Stripe's Payment Element: cards, Apple Pay, Google Pay, Link, and methods that send the buyer to their bank or wallet, such as Klarna, iDEAL and Cash App Pay. Full card and bank account numbers never reach your server.
 * A buyer whose bank or wallet payment is cancelled or declined comes back to the checkout and can pay again on the same order
 * Guest checkout
 * Discount codes, percent or fixed, for all or chosen products, with a minimum order total, use limits and a date window
 * Automatic sales that need no code, with the old price struck through in the catalog
 * Full and partial refunds
-* A receipt email with the license keys and download links
+* A receipt email with the license keys, the download links and a link to the order
 * A customer account page with Purchases, Downloads and Licenses tabs
 * Sales reports with gross, refunds and net by day, and CSV export
 * Signed webhooks for orders, refunds, licenses and new customers
@@ -99,7 +104,11 @@ Add the ReleaseCart update client to each plugin you sell. It asks your store fo
 
 = Can I sell themes, ebooks or templates? =
 
-Yes. Leave Licensed product off for files that need no key. A theme can carry a license key, but the update client delivers plugin updates only.
+Yes. Upload the files on the product's Files tab, and leave Licensed product off for files that need no key. Buyers download them from the receipt email, the receipt page and their account. A theme can carry a license key, but the update client delivers plugin updates only.
+
+= How large can a file be? =
+
+As large as your server accepts uploads. The Files tab shows the limit, which PHP's upload_max_filesize and post_max_size settings set, and your host can raise both. On multisite, the network's Max upload file size also applies.
 
 = Do local and staging sites count toward the activation limit? =
 
@@ -142,7 +151,7 @@ Only on its own admin screens, and only while Pro is not active: a ReleaseCart P
 
 = What happens to my data when I delete ReleaseCart? =
 
-ReleaseCart keeps it unless you turn on Delete all data on uninstall under ReleaseCart > Settings > General before you delete the plugin. That setting removes its tables, options, capabilities, package files and the pages it created, and data that add-ons keep under the ReleaseCart name. On multisite, each site's own setting decides.
+ReleaseCart keeps it unless you turn on Delete all data on uninstall under ReleaseCart > Settings > General before you delete the plugin. That setting removes its tables, options, capabilities, package and product files and the pages it created, and data that add-ons keep under the ReleaseCart name. On multisite, each site's own setting decides.
 
 = How does ReleaseCart handle personal data? =
 
@@ -165,8 +174,24 @@ Yes, under `releasecart/v1`. The licensing routes are public and take the licens
 9. The sales report with gross, refunds and net by day.
 10. The Stripe panel, with test mode connected and its webhook endpoint.
 11. The setup wizard's Store details step.
+12. The Files tab in the product editor, with two files, a download limit and an expiry.
 
 == Changelog ==
+
+= 1.2.0 =
+* A Files tab in the product editor. Upload, label, replace, remove and order the files buyers download, for products with or without a license key.
+* Each product can set a download limit and an expiry in days for its files. A change applies to orders already placed. Downloads are counted from this version on.
+* The receipt page and the account's Downloads tab show the downloads left and the date the files are available until. A file past its limit or expiry shows without a link.
+* The receipt and license delivery emails have a View your order link, which opens the receipt with fresh download links. A theme's copy of either email template shows the link only after you add it.
+* Replacing a file keeps the download links buyers already have. Download links sent before this version keep working.
+* A file downloads under its own file name. Before, a label without an extension gave a file without one.
+* Deleting a product deletes the files uploaded to it.
+* Downloads are sent in 1 MB pieces and are not cached by the browser.
+* A release upload larger than PHP's limit says so. Before, it answered "A package file is required", or saved the edit without the new package.
+* A HEAD request for a release package gets its headers only and is no longer logged as a download.
+* The Releases tab of a product without license keys says its buyers do not receive releases, and points to the Files tab.
+* On a site with an SQLite database, such as WordPress Playground, completed orders got no license keys, and refunds and guided Stripe setup failed. They work there now.
+* Developers: a filter for the file types a product file may have (`releasecart_product_file_types`), three routes that upload, replace and remove a product's files, `id`, `size` and `name` on each `files` entry of the products route, which no longer removes an upload a save leaves out, and the downloads left, the end date and the unavailable files in `/me/downloads`.
 
 = 1.1.1 =
 * On WordPress 7.2, the checkout, the receipt page and the account page lost part of their content, such as the order summary, the total and the license list. They show it in full again. If a page cache serves these pages, clear it after the update.
@@ -212,6 +237,9 @@ Yes, under `releasecart/v1`. The licensing routes are public and take the licens
 * First release.
 
 == Upgrade Notice ==
+
+= 1.2.0 =
+Adds files with download limits to any product. Using ReleaseCart Pro? Update ReleaseCart first, then Pro. Pro 1.0.x does not show the update to Pro 1.1.1: download it from your DrPlugin account.
 
 = 1.1.1 =
 Fixes the checkout and account pages on WordPress 7.2. Using ReleaseCart Pro? Update ReleaseCart first, then Pro. Pro 1.0.x does not show the update to Pro 1.1.1: download it from your DrPlugin account.

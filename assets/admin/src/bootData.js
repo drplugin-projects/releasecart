@@ -17,7 +17,7 @@ const DEFAULT_SETTINGS = { currency: 'USD' };
  *
  * @param {Object} [source] Explicit boot object, mainly for tests. Defaults to
  *                          `window.releaseCart` when omitted.
- * @return {{apiRoot: string, nonce: string, caps: Object, settings: Object, productFields: Object, discountFields: Array, catalog: Object, listSeparator: string, pro: boolean, setup: Object, admin: Object}}
+ * @return {{apiRoot: string, nonce: string, caps: Object, settings: Object, productFields: Object, discountFields: Array, uploads: Object, catalog: Object, listSeparator: string, pro: boolean, setup: Object, admin: Object}}
  *         A fully populated, safe boot object.
  */
 export function readBootData( source ) {
@@ -50,6 +50,8 @@ export function readBootData( source ) {
 				: { fields: [], panels: [] },
 		// Discount fields an add-on registers. The discount editor renders them.
 		discountFields: normalizeDiscountFields( raw.discountFields ),
+		// The Files tab checks a file against these before it sends it.
+		uploads: normalizeUploads( raw.uploads ),
 		// The settings dropdowns (currency, country, page) read the reference
 		// catalogs from here so the screen needs no second fetch. Each list is
 		// normalized on its own, so a partial catalog blanks one picker rather
@@ -90,6 +92,30 @@ function normalizeDiscountFields( raw ) {
 			typeof field.id === 'string' &&
 			Array.isArray( field.options )
 	);
+}
+
+/**
+ * Read the upload limit and the product file extensions.
+ *
+ * A limit of 0 and an empty list leave the check to the server.
+ *
+ * @since 1.2.0
+ *
+ * @param {*} raw The raw `uploads` value from the boot object.
+ * @return {{maxSize: number, extensions: Array<string>}} The safe upload data.
+ */
+function normalizeUploads( raw ) {
+	const source = raw && typeof raw === 'object' ? raw : {};
+	const maxSize = Number( source.maxSize );
+
+	return {
+		maxSize: Number.isFinite( maxSize ) && maxSize > 0 ? maxSize : 0,
+		extensions: Array.isArray( source.extensions )
+			? source.extensions
+					.filter( ( ext ) => typeof ext === 'string' && ext !== '' )
+					.map( ( ext ) => ext.toLowerCase() )
+			: [],
+	};
 }
 
 /**

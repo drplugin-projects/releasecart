@@ -34,11 +34,17 @@ import MediaGalleryField from '../components/MediaGalleryField';
 import { SkeletonForm } from '../components/Skeleton';
 import BundlePanel from '../products/BundlePanel';
 import DetailsPanel from '../products/DetailsPanel';
+import FilesPanel from '../products/FilesPanel';
 import PricingPanel from '../products/PricingPanel';
 import PublishSidebar from '../products/PublishSidebar';
 import ReleasesPanel from '../products/ReleasesPanel';
 import { ProductFieldRendererContext } from '../products/fieldRenderers';
 import { reconcileLoadedProduct } from '../products/productForm';
+import {
+	fileEntries,
+	filesBody,
+	mergeServerFiles,
+} from '../products/productFiles';
 import { useUnsavedChanges } from '../app/dirtyState';
 import { setHash } from '../app/navigate';
 import { minorToDecimal, decimalToMinor } from '../utils/currency';
@@ -145,7 +151,7 @@ function formFromProduct( data, currency ) {
 		description: data.description || '',
 		is_licensed: !! data.is_licensed,
 		update_slug: data.update_slug || '',
-		files: Array.isArray( data.files ) ? data.files : [],
+		files: fileEntries( data.files ),
 		settings:
 			data.settings && typeof data.settings === 'object'
 				? data.settings
@@ -184,7 +190,7 @@ function buildBody( form, currency ) {
 		description: form.description,
 		is_licensed: form.is_licensed,
 		update_slug: form.update_slug,
-		files: form.files,
+		files: filesBody( form.files ),
 		settings: form.settings,
 		// The API replaces all prices in their displayed order.
 		prices: form.prices.map( ( price, index ) => {
@@ -340,9 +346,35 @@ export default function ProductEdit( { params, boot } ) {
 		boot && boot.productFields && Array.isArray( boot.productFields.panels )
 			? boot.productFields.panels
 			: [];
+	const uploads =
+		boot && boot.uploads ? boot.uploads : { maxSize: 0, extensions: [] };
 
 	const [ form, setForm ] = useState( blankForm );
 	const [ saveError, setSaveError ] = useState( null );
+
+	// File request state, held here rather than in the Files tab so it outlives
+	// a tab switch: the products with a request running, one entry per request,
+	// and each product's last refusal or announcement.
+	const [ filesBusyFor, setFilesBusyFor ] = useState( [] );
+	const [ filesNotices, setFilesNotices ] = useState( {} );
+
+	// A file answer can arrive after this editor has closed.
+	const isMounted = useRef( true );
+	useEffect( () => {
+		isMounted.current = true;
+		return () => {
+			isMounted.current = false;
+		};
+	}, [] );
+	const filesBusy = productId !== null && filesBusyFor.includes( productId );
+
+	// A file answer can arrive after the editor moved to another product.
+	const productIdRef = useRef( productId );
+	productIdRef.current = productId;
+
+	// A file answer for the product cache. It is written once the form holds
+	// it, so the reconcile it sets off reads the new form and snapshot.
+	const [ cacheWrite, setCacheWrite ] = useState( null );
 
 	/* Snapshot the saved form. Shared builders keep JSON key order stable. */
 	const [ savedSnapshot, setSavedSnapshot ] = useState( () =>
@@ -386,6 +418,15 @@ export default function ProductEdit( { params, boot } ) {
 		setForm( blank );
 		setSavedSnapshot( JSON.stringify( blank ) );
 	}, [ isNew ] );
+
+	useEffect( () => {
+		if ( ! cacheWrite ) {
+			return;
+		}
+		queryClient.setQueryData( [ 'product', cacheWrite.product ], ( old ) =>
+			old ? { ...old, files: cacheWrite.files } : old
+		);
+	}, [ cacheWrite, queryClient ] );
 
 	/* Load the form and reconcile refreshes without replacing later edits. */
 	useEffect( () => {
@@ -474,6 +515,48 @@ export default function ProductEdit( { params, boot } ) {
 		} );
 
 	/**
+	 * Merge a file route's answer into the form and the saved snapshot.
+	 *
+	 * The route already stored the change, so the snapshot takes the server's
+	 * list. Pending labels and the pending order stay on the form. The cached
+	 * product takes the list too, so a later visit does not show the old one.
+	 *
+	 * @param {Array<Object>}   serverFiles The files the route answered with.
+	 * @param {(number|string)} forProduct  The product the request was for.
+	 * @return {void}
+	 */
+	const applyServerFiles = ( serverFiles, forProduct ) => {
+		const key = [ 'product', forProduct ];
+		// A read that started before the change could put back the old list.
+		queryClient.cancelQueries( { queryKey: key } );
+		// Stale, so the next visit reads the server. An editor opened on the
+		// product since this one closed, or one whose first read was just
+		// cancelled, reads it now.
+		queryClient.invalidateQueries( {
+			queryKey: key,
+			refetchType:
+				isMounted.current &&
+				queryClient.getQueryData( key ) !== undefined
+					? 'none'
+					: 'active',
+		} );
+		setCacheWrite( { product: forProduct, files: serverFiles } );
+
+		if ( forProduct !== productIdRef.current ) {
+			return;
+		}
+
+		const stored = fileEntries( serverFiles );
+		setForm( ( prev ) => ( {
+			...prev,
+			files: mergeServerFiles( prev.files, stored ),
+		} ) );
+		setSavedSnapshot( ( prev ) =>
+			JSON.stringify( { ...JSON.parse( prev || '{}' ), files: stored } )
+		);
+	};
+
+	/**
 	 * Toggle a term id in the categories or tags selection.
 	 *
 	 * @param {string}  key     Either `categories` or `tags`.
@@ -524,11 +607,12 @@ export default function ProductEdit( { params, boot } ) {
 	};
 
 	// Details, categories and tags sit outside these tabs.
+	// A bundle delivers the files of the products in it, so it has no Files tab.
 	const tabs = [
 		{ name: 'pricing', title: __( 'Pricing', 'releasecart' ) },
-		...( form.type === 'bundle'
-			? [ { name: 'bundle', title: __( 'Bundle', 'releasecart' ) } ]
-			: [] ),
+		form.type === 'bundle'
+			? { name: 'bundle', title: __( 'Bundle', 'releasecart' ) }
+			: { name: 'files', title: __( 'Files', 'releasecart' ) },
 		{ name: 'releases', title: __( 'Releases', 'releasecart' ) },
 	];
 
@@ -626,6 +710,40 @@ export default function ProductEdit( { params, boot } ) {
 		/>
 	);
 
+	const filesPanel = isNew ? (
+		<Notice status="warning" isDismissible={ false }>
+			{ __(
+				'Save the product before you can add files.',
+				'releasecart'
+			) }
+		</Notice>
+	) : (
+		<FilesPanel
+			productId={ productId }
+			form={ form }
+			setForm={ setForm }
+			uploads={ uploads }
+			onServerFiles={ applyServerFiles }
+			busy={ filesBusy }
+			markBusy={ ( id, running ) =>
+				setFilesBusyFor( ( prev ) => {
+					if ( running ) {
+						return [ ...prev, id ];
+					}
+					const at = prev.indexOf( id );
+					return at === -1
+						? prev
+						: [ ...prev.slice( 0, at ), ...prev.slice( at + 1 ) ];
+				} )
+			}
+			notice={ filesNotices[ productId ] || null }
+			setNotice={ ( id, value ) =>
+				setFilesNotices( ( prev ) => ( { ...prev, [ id ]: value } ) )
+			}
+			isHeld={ saveMutation.isPending || productQuery.isFetching }
+		/>
+	);
+
 	const releasesPanel = isNew ? (
 		<Notice status="warning" isDismissible={ false }>
 			{ __(
@@ -634,7 +752,11 @@ export default function ProductEdit( { params, boot } ) {
 			) }
 		</Notice>
 	) : (
-		<ReleasesPanel productId={ productId } />
+		<ReleasesPanel
+			productId={ productId }
+			isLicensed={ form.is_licensed }
+			type={ form.type }
+		/>
 	);
 
 	return (
@@ -694,6 +816,9 @@ export default function ProductEdit( { params, boot } ) {
 								if ( tab.name === 'bundle' ) {
 									return bundlePanel;
 								}
+								if ( tab.name === 'files' ) {
+									return filesPanel;
+								}
 								if ( tab.name === 'releases' ) {
 									return releasesPanel;
 								}
@@ -707,6 +832,7 @@ export default function ProductEdit( { params, boot } ) {
 						update={ update }
 						onToggleTerm={ toggleTerm }
 						isSaving={ saveMutation.isPending }
+						isHeld={ filesBusy }
 						onSave={ onSave }
 						mediaPanels={ mediaFieldPanels }
 					/>

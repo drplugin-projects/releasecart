@@ -226,6 +226,11 @@ class FrontendServiceProvider implements ServiceProvider {
 		);
 
 		$container->singleton(
+			OrderReceiptUrl::class,
+			static fn ( Container $c ): OrderReceiptUrl => new OrderReceiptUrl( $c->get( PageResolver::class ) )
+		);
+
+		$container->singleton(
 			CheckoutFieldSettings::class,
 			static fn (): CheckoutFieldSettings => new CheckoutFieldSettings()
 		);

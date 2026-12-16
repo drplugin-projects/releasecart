@@ -13,6 +13,9 @@ namespace DrPlugin\WP\ReleaseCart\Products;
 defined( 'ABSPATH' ) || exit;
 
 use DrPlugin\WP\ReleaseCart\Database\Logger;
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFile;
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFileException;
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFileService;
 use Throwable;
 
 /**
@@ -46,6 +49,49 @@ class ProductService {
 	private ?Logger $logger;
 
 	/**
+	 * The files service, or null to store a sent files list as 1.1.0 did.
+	 *
+	 * @var ProductFileService|null
+	 */
+	private ?ProductFileService $files;
+
+	/**
+	 * The settings key of a product's download limit, per file and order line.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @var string
+	 */
+	public const SETTING_DOWNLOAD_LIMIT = 'download_limit';
+
+	/**
+	 * The settings key of the days a product's files stay available after the order.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @var string
+	 */
+	public const SETTING_DOWNLOAD_EXPIRY_DAYS = 'download_expiry_days';
+
+	/**
+	 * The highest download limit a product takes.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @var int
+	 */
+	public const MAX_DOWNLOAD_LIMIT = 1000000;
+
+	/**
+	 * The most days a product's files can stay available, about 100 years.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @var int
+	 */
+	public const MAX_DOWNLOAD_EXPIRY_DAYS = 36500;
+
+	/**
 	 * Allowed status transitions, keyed by the current status value.
 	 *
 	 * Archived products return through draft. Identity transitions are allowed.
@@ -63,14 +109,16 @@ class ProductService {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @param ProductRepository $repository Reads and writes products.
-	 * @param TermService       $terms      The term service for category/tag assignment.
-	 * @param Logger|null       $logger     Records a listener failure after a save.
+	 * @param ProductRepository       $repository Reads and writes products.
+	 * @param TermService             $terms      The term service for category/tag assignment.
+	 * @param Logger|null             $logger     Records a listener failure after a save.
+	 * @param ProductFileService|null $files      Keeps uploads a save does not name. The container always passes it.
 	 */
-	public function __construct( ProductRepository $repository, TermService $terms, ?Logger $logger = null ) {
+	public function __construct( ProductRepository $repository, TermService $terms, ?Logger $logger = null, ?ProductFileService $files = null ) {
 		$this->repository = $repository;
 		$this->terms      = $terms;
 		$this->logger     = $logger;
+		$this->files      = $files;
 	}
 
 	/**
@@ -107,9 +155,22 @@ class ProductService {
 		$prices      = $this->buildPrices( $data['prices'] ?? array(), $errors );
 		$priceRows   = $this->priceRows( $data['prices'] ?? array() );
 		$settings    = $this->filterSettings( $data['settings'] ?? array(), $prices, null, $priceRows );
+		$settings    = $this->checkDownloadSettings( $settings, $errors );
 		$bundleItems = ProductType::Bundle === $type
 			? $this->buildBundleItems( $data['bundle_items'] ?? array(), null, $errors )
 			: array();
+		$sentFiles   = is_array( $data['files'] ?? null ) ? $data['files'] : array();
+		$files       = $this->filesForCreate( $sentFiles, $errors );
+
+		if ( ProductType::Bundle === $type ) {
+			if ( array() !== $sentFiles ) {
+				$errors[] = $this->bundleFilesMessage();
+			}
+
+			if ( $this->hasDownloadLimits( $settings ) ) {
+				$errors[] = $this->bundleLimitsMessage();
+			}
+		}
 
 		$this->assertPublishable( $status, $isLicensed, $prices, $errors );
 		$this->validateTermAssignments( $data, $errors );
@@ -131,7 +192,7 @@ class ProductService {
 				'description' => $data['description'] ?? null,
 				'is_licensed' => $isLicensed,
 				'update_slug' => $updateSlug,
-				'files'       => $data['files'] ?? array(),
+				'files'       => $files,
 				'settings'    => $settings,
 			),
 			$prices,
@@ -215,13 +276,21 @@ class ProductService {
 			? $this->buildPrices( $data['prices'], $errors )
 			: $existing->prices();
 
-		$priceRows = array_key_exists( 'prices', $data ) ? $this->priceRows( $data['prices'] ) : array();
-		$settings  = $this->filterSettings(
-			array_key_exists( 'settings', $data ) ? $data['settings'] : $existing->settings(),
+		$priceRows    = array_key_exists( 'prices', $data ) ? $this->priceRows( $data['prices'] ) : array();
+		$settingsSent = array_key_exists( 'settings', $data );
+		$settings     = $this->filterSettings(
+			$settingsSent ? $data['settings'] : $existing->settings(),
 			$prices,
 			$existing,
 			$priceRows
 		);
+
+		// Values stored before 1.2.0 are not checked again on a save that does not send them.
+		if ( $settingsSent ) {
+			$settings = $this->checkDownloadSettings( $settings, $errors );
+		}
+
+		$this->checkBundleFiles( $type, $existing, $data, $settings, $errors );
 
 		$bundleItems = $this->resolveBundleItems( $type, $data, $existing, $errors );
 
@@ -246,7 +315,7 @@ class ProductService {
 				'description' => array_key_exists( 'description', $data ) ? $data['description'] : $existing->description(),
 				'is_licensed' => $isLicensed,
 				'update_slug' => $updateSlug,
-				'files'       => array_key_exists( 'files', $data ) ? ( $data['files'] ?? array() ) : $existing->files(),
+				'files'       => $existing->files(),
 				'settings'    => $settings,
 				'created_at'  => $existing->createdAt(),
 			),
@@ -254,7 +323,30 @@ class ProductService {
 			$bundleItems
 		);
 
-		$this->repository->update( $product );
+		$filesSent    = array_key_exists( 'files', $data );
+		$becomeBundle = ProductType::Bundle === $type && ! $existing->isBundle();
+		$write        = function () use ( $id, $product, $data, $filesSent, $becomeBundle ): void {
+			// Worked out before any write, so a refused list saves nothing.
+			$files = $filesSent ? $this->filesForSave( $id, is_array( $data['files'] ) ? $data['files'] : array() ) : null;
+
+			// An upload may have landed since the checks above read the product.
+			if ( $becomeBundle && null !== $this->files && array() !== ( $this->repository->findFresh( $id )?->files() ?? array() ) ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+				throw ProductValidationException::withErrors( array( $this->becomeBundleMessage() ) );
+			}
+
+			$this->repository->update( $product );
+
+			if ( null !== $files ) {
+				$this->repository->updateFiles( $id, $files );
+			}
+		};
+
+		if ( ( $filesSent || $becomeBundle ) && null !== $this->files ) {
+			$this->files->locked( $id, $write );
+		} else {
+			$write();
+		}
 
 		$saved = $this->requireProduct( $id );
 
@@ -281,7 +373,8 @@ class ProductService {
 	 * @param int $id The product id to delete.
 	 * @return void
 	 *
-	 * @throws ProductNotFoundException When no product has the given id.
+	 * @throws ProductNotFoundException When no product has the given id. A database fault,
+	 *                                  or a files lock held too long, throws ProductPersistenceException.
 	 */
 	public function delete( int $id ): void {
 		$existing = $this->repository->find( $id );
@@ -291,7 +384,22 @@ class ProductService {
 			throw ProductNotFoundException::forId( $id );
 		}
 
-		$this->repository->delete( $id );
+		if ( null === $this->files ) {
+			$this->repository->delete( $id );
+		} else {
+			// Under the files lock, on the list as stored now, so an upload that just
+			// landed is deleted too. Called here, not on the action: a listener that
+			// throws stops the ones after it.
+			$this->files->locked(
+				$id,
+				function () use ( $id, $existing ): void {
+					$fresh = $this->repository->findFresh( $id ) ?? $existing;
+
+					$this->repository->delete( $id );
+					$this->files?->deleteAllFor( $fresh );
+				}
+			);
+		}
 
 		try {
 			/**
@@ -1019,6 +1127,299 @@ class ProductService {
 		}
 
 		return array_values( array_unique( array_map( 'intval', $value ) ) );
+	}
+
+	/**
+	 * The files list of a new product.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param array<int|string, mixed> $sent   The entries the create sent.
+	 * @param array<int, string>       $errors Error accumulator, appended by reference.
+	 * @return array<int, array<string, mixed>>
+	 *
+	 * @throws ProductException When an entry is not a valid storage reference.
+	 */
+	private function filesForCreate( array $sent, array &$errors ): array {
+		if ( null === $this->files ) {
+			return $sent;
+		}
+
+		try {
+			$files = $this->files->forCreate( $sent );
+		} catch ( ProductFileException $e ) {
+			$errors[] = $e->getMessage();
+
+			return array();
+		}
+
+		return array_map( static fn ( ProductFile $file ): array => $file->toArray(), $files );
+	}
+
+	/**
+	 * The files list a save stores. Runs under the files lock when there is a files service.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param int                      $id   The product id.
+	 * @param array<int|string, mixed> $sent The entries the save sent.
+	 * @return array<int, array<string, mixed>>
+	 *
+	 * @throws ProductNotFoundException   When the product was deleted meanwhile.
+	 * @throws ProductValidationException When the list repeats a pointer. An entry that is
+	 *                                    not a valid storage reference throws ProductException.
+	 */
+	private function filesForSave( int $id, array $sent ): array {
+		if ( null === $this->files ) {
+			$files = ProductFile::listFromArray( $sent );
+		} else {
+			$stored = $this->repository->findFresh( $id );
+
+			if ( null === $stored ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+				throw ProductNotFoundException::forId( $id );
+			}
+
+			try {
+				$files = $this->files->reconcile( $id, $this->files->entries( $stored ), $sent );
+			} catch ( ProductFileException $e ) {
+				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+				throw ProductValidationException::withErrors( array( $e->getMessage() ) );
+			}
+		}
+
+		return array_map( static fn ( ProductFile $file ): array => $file->toArray(), $files );
+	}
+
+	/**
+	 * Check the download limit and expiry: a whole number from 1 to the cap, blank for none.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param array<string, mixed> $settings The settings of the save.
+	 * @param array<int, string>   $errors   Error accumulator, appended by reference.
+	 * @return array<string, mixed> The settings with blank values dropped and numbers as integers.
+	 */
+	private function checkDownloadSettings( array $settings, array &$errors ): array {
+		$caps = array(
+			self::SETTING_DOWNLOAD_LIMIT       => self::MAX_DOWNLOAD_LIMIT,
+			self::SETTING_DOWNLOAD_EXPIRY_DAYS => self::MAX_DOWNLOAD_EXPIRY_DAYS,
+		);
+
+		foreach ( $caps as $key => $cap ) {
+			if ( ! array_key_exists( $key, $settings ) ) {
+				continue;
+			}
+
+			$value = $settings[ $key ];
+
+			if ( null === $value || ( is_string( $value ) && '' === trim( $value ) ) ) {
+				unset( $settings[ $key ] );
+				continue;
+			}
+
+			$number = null;
+
+			if ( is_int( $value ) ) {
+				$number = $value;
+			} elseif ( is_string( $value ) && 1 === preg_match( '/^\d+$/', trim( $value ) ) ) {
+				$number = (int) trim( $value );
+			}
+
+			if ( null === $number || $number < 1 || $number > $cap ) {
+				$errors[] = $this->downloadSettingMessage( $key );
+				continue;
+			}
+
+			$settings[ $key ] = $number;
+		}
+
+		return $settings;
+	}
+
+	/**
+	 * The refusal for a bad download limit or expiry.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param string $key One of the two settings keys.
+	 * @return string
+	 */
+	private function downloadSettingMessage( string $key ): string {
+		if ( self::SETTING_DOWNLOAD_LIMIT === $key ) {
+			return sprintf(
+				/* translators: %s: the highest download limit, a formatted number. */
+				__( 'The download limit must be a whole number from 1 to %s. Leave it blank for no limit.', 'releasecart' ),
+				number_format_i18n( self::MAX_DOWNLOAD_LIMIT )
+			);
+		}
+
+		return sprintf(
+			/* translators: %s: the most days, a formatted number. */
+			__( 'The download expiry must be a whole number of days from 1 to %s. Leave it blank for no expiry.', 'releasecart' ),
+			number_format_i18n( self::MAX_DOWNLOAD_EXPIRY_DAYS )
+		);
+	}
+
+	/**
+	 * Whether settings carry a download limit or expiry.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param array<string, mixed> $settings The settings.
+	 * @return bool
+	 */
+	private function hasDownloadLimits( array $settings ): bool {
+		foreach ( array( self::SETTING_DOWNLOAD_LIMIT, self::SETTING_DOWNLOAD_EXPIRY_DAYS ) as $key ) {
+			if ( isset( $settings[ $key ] ) && '' !== $settings[ $key ] ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Refuse a save that gives a bundle files or limits of its own.
+	 *
+	 * A bundle delivers the files of the products in it. One saved before 1.2.0 with
+	 * files keeps them while the save sends them back unchanged.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param ProductType          $type     The type after the save.
+	 * @param Product              $existing The stored product.
+	 * @param array<string, mixed> $data     The save's input.
+	 * @param array<string, mixed> $settings The settings after the save.
+	 * @param array<int, string>   $errors   Error accumulator, appended by reference.
+	 * @return void
+	 */
+	private function checkBundleFiles( ProductType $type, Product $existing, array $data, array $settings, array &$errors ): void {
+		if ( ProductType::Bundle !== $type ) {
+			return;
+		}
+
+		$addsFiles = array_key_exists( 'files', $data ) && $this->sendsNewFiles( $existing, $data['files'] );
+
+		if ( ! $existing->isBundle() ) {
+			if ( array() !== $existing->files() || $addsFiles || $this->hasDownloadLimits( $settings ) ) {
+				$errors[] = $this->becomeBundleMessage();
+			}
+
+			return;
+		}
+
+		if ( $addsFiles ) {
+			$errors[] = $this->bundleFilesMessage();
+		}
+
+		if ( array_key_exists( 'settings', $data ) && $this->hasDownloadLimits( $settings ) ) {
+			$errors[] = $this->bundleLimitsMessage();
+		}
+	}
+
+	/**
+	 * Whether a sent list names an entry the product does not have, by id or by pointer.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param Product $existing The stored product.
+	 * @param mixed   $sent     The sent list.
+	 * @return bool
+	 */
+	private function sendsNewFiles( Product $existing, $sent ): bool {
+		if ( ! is_array( $sent ) ) {
+			return false;
+		}
+
+		$stored = ProductFile::listFromArray( $existing->files() );
+
+		foreach ( $sent as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				return true;
+			}
+
+			$matched = false;
+
+			foreach ( $stored as $file ) {
+				$id = $entry['id'] ?? null;
+
+				if ( is_string( $id ) && '' !== $id ) {
+					$matched = $file->id() === $id;
+				} else {
+					try {
+						$matched = $file->samePointer( ProductFile::fromArray( $entry ) );
+					} catch ( ProductException ) {
+						return true;
+					}
+				}
+
+				if ( $matched ) {
+					break;
+				}
+			}
+
+			if ( ! $matched && $this->wouldAddFile( $entry ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Whether an entry that matches nothing stored would be taken as a new file.
+	 *
+	 * The files service drops an id without a pointer, and any product's upload key.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param array<string, mixed> $entry The sent entry.
+	 * @return bool
+	 */
+	private function wouldAddFile( array $entry ): bool {
+		if ( ! empty( $entry['id'] ) && ( empty( $entry['provider'] ) || empty( $entry['key'] ) ) ) {
+			return false;
+		}
+
+		try {
+			return ! ProductFile::fromArray( $entry )->isUploadKey();
+		} catch ( ProductException ) {
+			return true;
+		}
+	}
+
+	/**
+	 * The message for a product with files or limits that a save would make a bundle.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @return string
+	 */
+	private function becomeBundleMessage(): string {
+		return __( 'Remove this product\'s files and download limits before you make it a bundle.', 'releasecart' );
+	}
+
+	/**
+	 * The message for a bundle given files of its own.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @return string
+	 */
+	private function bundleFilesMessage(): string {
+		return __( 'A bundle delivers the files of the products in it, so it takes no files of its own.', 'releasecart' );
+	}
+
+	/**
+	 * The message for a bundle given a download limit or expiry.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @return string
+	 */
+	private function bundleLimitsMessage(): string {
+		return __( 'A bundle takes no download limit or expiry. Set them on the products in it.', 'releasecart' );
 	}
 
 	/**

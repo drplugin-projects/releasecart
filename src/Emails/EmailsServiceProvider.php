@@ -15,6 +15,7 @@ defined( 'ABSPATH' ) || exit;
 use DrPlugin\WP\ReleaseCart\Core\Container;
 use DrPlugin\WP\ReleaseCart\Core\ServiceProvider;
 use DrPlugin\WP\ReleaseCart\Database\Logger;
+use DrPlugin\WP\ReleaseCart\Frontend\OrderReceiptUrl;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Orders\OrderService;
 use DrPlugin\WP\ReleaseCart\Products\ProductService;
@@ -86,7 +87,8 @@ final class EmailsServiceProvider implements ServiceProvider {
 				$c->get( ProductService::class ),
 				$c->get( CustomerDownloads::class ),
 				$c->get( Money::class ),
-				$c->get( Logger::class )
+				$c->get( Logger::class ),
+				$c->get( OrderReceiptUrl::class )
 			)
 		);
 	}

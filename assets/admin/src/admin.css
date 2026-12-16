@@ -1178,6 +1178,67 @@
 	margin-top: var(--releasecart-admin-space-3);
 }
 
+/* --------------------------------------------------------------- Files -- */
+
+/* One bordered row per file: its name, size, label and actions. */
+.releasecart-file-row {
+	display: flex;
+	flex-direction: column;
+	gap: var(--releasecart-admin-space-3);
+	margin: 0;
+	padding: var(--releasecart-admin-space-4);
+	border: 1px solid var(--releasecart-admin-border-subtle);
+	border-radius: var(--releasecart-admin-radius);
+}
+
+.releasecart-file-row+.releasecart-file-row {
+	margin-top: var(--releasecart-admin-space-4);
+}
+
+.releasecart-file-row__name {
+	padding: 0;
+	color: var(--releasecart-admin-heading);
+	font-size: 14px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.releasecart-file-row__size {
+	color: var(--releasecart-admin-muted);
+	font-size: 12px;
+}
+
+.releasecart-files__intro {
+	margin: 0 0 var(--releasecart-admin-space-4);
+	color: var(--releasecart-admin-muted);
+}
+
+.releasecart-files__note {
+	margin: 0;
+	color: var(--releasecart-admin-muted);
+}
+
+.releasecart-files__add {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--releasecart-admin-space-3);
+	margin-top: var(--releasecart-admin-space-4);
+}
+
+.releasecart-files__limit {
+	margin: 0;
+	color: var(--releasecart-admin-muted);
+	font-size: 12px;
+}
+
+/* The limits apply to every file, so they sit under the list. */
+.releasecart-files__limits {
+	margin-top: var(--releasecart-admin-space-6);
+	padding-top: var(--releasecart-admin-space-4);
+	border-top: 1px solid var(--releasecart-admin-border-subtle);
+}
+
 /* ------------------------------------------------------- License length -- */
 
 /* License length supports a duration or a read-only legacy value. */

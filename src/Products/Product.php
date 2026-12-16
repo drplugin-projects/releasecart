@@ -12,6 +12,8 @@ namespace DrPlugin\WP\ReleaseCart\Products;
 // Prevent direct file access.
 defined( 'ABSPATH' ) || exit;
 
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFile;
+
 /**
  * Immutable product with price tiers and bundle items.
  *
@@ -87,7 +89,7 @@ final class Product {
 	/**
 	 * Non-software downloadable file references, each a storage pointer.
 	 *
-	 * @var array<int, array{provider: string, key: string, label: string}>
+	 * @var array<int, array{id: string, provider: string, key: string, label: string, size: int|null}>
 	 */
 	private array $files;
 
@@ -435,7 +437,7 @@ final class Product {
 	 *
 	 * @since 1.0.0
 	 *
-	 * @return array<int, array{provider: string, key: string, label: string}>
+	 * @return array<int, array{id: string, provider: string, key: string, label: string, size: int|null}>
 	 */
 	public function files(): array {
 		return $this->files;
@@ -502,59 +504,12 @@ final class Product {
 	 * @since 1.0.0
 	 *
 	 * @param array<int, mixed> $files The raw file references.
-	 * @return array<int, array{provider: string, key: string, label: string}> Normalized references.
+	 * @return array<int, array{id: string, provider: string, key: string, label: string, size: int|null}> Normalized references.
 	 *
 	 * @throws ProductException When any entry is not a valid storage reference.
 	 */
 	private function normalizeFiles( array $files ): array {
-		$normalized = array();
-
-		foreach ( $files as $file ) {
-			if ( ! is_array( $file ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
-				throw new ProductException( __( 'A product file must be a storage reference array, not a raw path.', 'releasecart' ) );
-			}
-
-			$provider = isset( $file['provider'] ) ? (string) $file['provider'] : '';
-			$key      = isset( $file['key'] ) ? (string) $file['key'] : '';
-
-			if ( '' === $provider || '' === $key ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
-				throw new ProductException( __( 'A product file reference requires both a provider and a key.', 'releasecart' ) );
-			}
-
-			if ( $this->looksLikeRawPath( $key ) ) {
-				// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
-				throw new ProductException( __( 'A product file key must be a storage key, not a raw or absolute path.', 'releasecart' ) );
-			}
-
-			$normalized[] = array(
-				'provider' => $provider,
-				'key'      => $key,
-				'label'    => isset( $file['label'] ) ? (string) $file['label'] : '',
-			);
-		}
-
-		return $normalized;
-	}
-
-	/**
-	 * Whether a storage key looks like a filesystem path.
-	 *
-	 * Rejects POSIX absolute paths (`/...`), Windows drive/UNC paths (`C:\...`, `\\...`),
-	 * and any parent-directory traversal.
-	 *
-	 * @since 1.0.0
-	 *
-	 * @param string $key The storage key to inspect.
-	 * @return bool True when the key must be rejected.
-	 */
-	private function looksLikeRawPath( string $key ): bool {
-		if ( 1 === preg_match( '#^([a-zA-Z]:[\\\\/]|[\\\\/])#', $key ) ) {
-			return true;
-		}
-
-		return false !== strpos( $key, '..' );
+		return array_map( static fn ( ProductFile $file ): array => $file->toArray(), ProductFile::listFromArray( $files ) );
 	}
 
 	/**

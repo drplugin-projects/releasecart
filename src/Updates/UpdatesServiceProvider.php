@@ -19,6 +19,7 @@ use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseValidationService;
 use DrPlugin\WP\ReleaseCart\Licensing\SiteUrlNormalizer;
 use DrPlugin\WP\ReleaseCart\Orders\OrderRepository;
+use DrPlugin\WP\ReleaseCart\Products\Files\DownloadAccess;
 use DrPlugin\WP\ReleaseCart\Products\ProductRepository;
 use DrPlugin\WP\ReleaseCart\Products\ProductService;
 use DrPlugin\WP\ReleaseCart\Storage\StorageManager;
@@ -94,7 +95,8 @@ final class UpdatesServiceProvider implements ServiceProvider {
 				$c->get( ProductRepository::class ),
 				$c->get( LicenseService::class ),
 				$c->get( ReleaseRepository::class ),
-				$c->get( PackageSigner::class )
+				$c->get( PackageSigner::class ),
+				$c->get( DownloadAccess::class )
 			)
 		);
 	}

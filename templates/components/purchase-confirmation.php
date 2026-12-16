@@ -20,7 +20,8 @@
  *     @type bool   $show_licenses  Whether to show licenses.
  *     @type bool   $show_downloads Whether to show downloads.
  *     @type array<int, array<string, string>> $licenses License rows.
- *     @type array<int, array<string, mixed>>  $downloads Download entries.
+ *     @type array<int, array<string, mixed>>  $downloads Download entries with at least one link.
+ *     @type array<int, array<string, mixed>>  $unavailable_downloads Entries whose files are all past their limit or expiry (since 1.2.0).
  * }
  */
 
@@ -162,13 +163,14 @@ defined( 'ABSPATH' ) || exit;
 				</section>
 			<?php endif; ?>
 
-			<?php if ( $data['show_downloads'] && array() !== $data['downloads'] ) : ?>
+			<?php $releasecart_entries = array_merge( $data['downloads'], $data['unavailable_downloads'] ?? array() ); ?>
+			<?php if ( $data['show_downloads'] && array() !== $releasecart_entries ) : ?>
 				<section class="releasecart-purchase-confirmation__downloads">
 					<h3 class="releasecart-purchase-confirmation__downloads-title">
 						<?php esc_html_e( 'Your downloads', 'releasecart' ); ?>
 					</h3>
 					<ul class="releasecart-purchase-confirmation__download-products">
-						<?php foreach ( $data['downloads'] as $releasecart_entry ) : ?>
+						<?php foreach ( $releasecart_entries as $releasecart_entry ) : ?>
 							<li class="releasecart-purchase-confirmation__download-product">
 								<span class="releasecart-purchase-confirmation__download-name">
 									<?php echo esc_html( (string) $releasecart_entry['product_name'] ); ?>
@@ -183,6 +185,42 @@ defined( 'ABSPATH' ) || exit;
 											>
 												<?php echo esc_html( (string) $releasecart_file['label'] ); ?>
 											</a>
+											<?php if ( isset( $releasecart_file['downloads_left'] ) ) : ?>
+												<span class="releasecart-purchase-confirmation__file-note">
+													<?php
+													printf(
+														/* translators: %s: the number of downloads left. */
+														esc_html( _n( '%s download left', '%s downloads left', (int) $releasecart_file['downloads_left'], 'releasecart' ) ),
+														esc_html( number_format_i18n( (int) $releasecart_file['downloads_left'] ) )
+													);
+													?>
+												</span>
+											<?php endif; ?>
+											<?php if ( ! empty( $releasecart_file['available_until'] ) ) : ?>
+												<span class="releasecart-purchase-confirmation__file-note">
+													<?php
+													printf(
+														/* translators: %s: a date. */
+														esc_html__( 'Available until %s', 'releasecart' ),
+														esc_html( (string) wp_date( (string) get_option( 'date_format' ), (int) strtotime( (string) $releasecart_file['available_until'] ) ) )
+													);
+													?>
+												</span>
+											<?php endif; ?>
+										</li>
+									<?php endforeach; ?>
+									<?php foreach ( $releasecart_entry['unavailable'] ?? array() as $releasecart_file ) : ?>
+										<li class="releasecart-purchase-confirmation__file releasecart-purchase-confirmation__file--unavailable">
+											<span class="releasecart-purchase-confirmation__file-label">
+												<?php echo esc_html( (string) $releasecart_file['label'] ); ?>
+											</span>
+											<span class="releasecart-purchase-confirmation__file-note">
+												<?php
+												echo 'limit' === ( $releasecart_file['reason'] ?? '' )
+													? esc_html__( 'Download limit reached', 'releasecart' )
+													: esc_html__( 'No longer available', 'releasecart' );
+												?>
+											</span>
 										</li>
 									<?php endforeach; ?>
 								</ul>

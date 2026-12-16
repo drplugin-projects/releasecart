@@ -16,6 +16,7 @@
  *     @type string $total Formatted total.
  *     @type array<int, array<string, string>> $licenses License rows.
  *     @type array<int, array<string, mixed>> $downloads Download entries.
+ *     @type string $order_url The order's receipt address, or '' (since 1.2.0).
  * }
  */
 
@@ -28,6 +29,7 @@ $releasecart_items     = is_array( $data['items'] ?? null ) ? $data['items'] : a
 $releasecart_discount  = is_array( $data['discount'] ?? null ) ? $data['discount'] : null;
 $releasecart_licenses  = is_array( $data['licenses'] ?? null ) ? $data['licenses'] : array();
 $releasecart_downloads = is_array( $data['downloads'] ?? null ) ? $data['downloads'] : array();
+$releasecart_order_url = (string) ( $data['order_url'] ?? '' );
 ?>
 <h2 style="margin:0 0 16px; font-size:18px; font-weight:600; color:#1f2933;">
 	<?php esc_html_e( 'Thank you for your purchase', 'releasecart' ); ?>
@@ -124,4 +126,10 @@ $releasecart_downloads = is_array( $data['downloads'] ?? null ) ? $data['downloa
 			<?php endforeach; ?>
 		</ul>
 	<?php endforeach; ?>
+<?php endif; ?>
+
+<?php if ( '' !== $releasecart_order_url ) : ?>
+	<p style="margin:16px 0 0; color:#52606d;">
+		<a href="<?php echo esc_url( $releasecart_order_url ); ?>" style="color:#2563eb; text-decoration:underline;"><?php esc_html_e( 'View your order', 'releasecart' ); ?></a>
+	</p>
 <?php endif; ?>

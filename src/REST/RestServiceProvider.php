@@ -37,6 +37,8 @@ use DrPlugin\WP\ReleaseCart\Licensing\LicenseRepository;
 use DrPlugin\WP\ReleaseCart\Orders\OrderBuyers;
 use DrPlugin\WP\ReleaseCart\Orders\OrderRepository;
 use DrPlugin\WP\ReleaseCart\Products\Fields\ProductFieldRegistry;
+use DrPlugin\WP\ReleaseCart\Products\Files\DownloadAccess;
+use DrPlugin\WP\ReleaseCart\Products\Files\ProductFileService;
 use DrPlugin\WP\ReleaseCart\Products\ProductRepository;
 use DrPlugin\WP\ReleaseCart\Products\ProductService;
 use DrPlugin\WP\ReleaseCart\Products\TermService;
@@ -189,6 +191,13 @@ final class RestServiceProvider implements ServiceProvider {
 		);
 
 		$container->singleton(
+			ProductFilesController::class,
+			static fn ( Container $c ): ProductFilesController => new ProductFilesController(
+				$c->get( ProductFileService::class )
+			)
+		);
+
+		$container->singleton(
 			ReleasesController::class,
 			static fn ( Container $c ): ReleasesController => new ReleasesController(
 				$c->get( ReleaseService::class ),
@@ -281,7 +290,8 @@ final class RestServiceProvider implements ServiceProvider {
 				$c->get( CustomerRepository::class ),
 				$c->get( StorageManager::class ),
 				$c->get( Logger::class ),
-				$c->get( CustomerDownloads::class )
+				$c->get( CustomerDownloads::class ),
+				$c->get( DownloadAccess::class )
 			)
 		);
 	}
@@ -305,6 +315,7 @@ final class RestServiceProvider implements ServiceProvider {
 		$container->get( CheckoutController::class )->hooks();
 		$container->get( WebhooksController::class )->hooks();
 		$container->get( LicenseController::class )->hooks();
+		$container->get( ProductFilesController::class )->hooks();
 		$container->get( ReleasesController::class )->hooks();
 		$container->get( UpdateCheckController::class )->hooks();
 		$container->get( ReleasePackageDownloadController::class )->hooks();

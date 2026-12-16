@@ -15,7 +15,8 @@ defined( 'ABSPATH' ) || exit;
 /**
  * MySQL advisory lock for cross-request critical sections.
  *
- * It assumes one write connection per request.
+ * It assumes one write connection per request. On SQLite, where GET_LOCK does not
+ * work, it holds an option row instead.
  *
  * @since 1.0.0
  */
@@ -29,18 +30,39 @@ class AdvisoryLock {
 	private const TIMEOUT_SECONDS = 10;
 
 	/**
+	 * Tells whether WordPress runs on SQLite.
+	 *
+	 * @var callable(): bool
+	 */
+	private $usesSqlite;
+
+	/**
+	 * The option-row lock for SQLite, built when first needed.
+	 *
+	 * @var OptionLock|null
+	 */
+	private ?OptionLock $optionLock;
+
+	/**
 	 * Wire the lock with its database handle and namespace.
 	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 Added the $usesSqlite and $optionLock parameters.
 	 *
-	 * @param \wpdb  $wpdb      The WordPress database abstraction.
-	 * @param string $lockSpace A short slug scoping this lock's keys (e.g. 'mint'),
-	 *                          so different critical sections never contend.
+	 * @param \wpdb           $wpdb       The WordPress database abstraction.
+	 * @param string          $lockSpace  A short slug scoping this lock's keys (e.g. 'mint'),
+	 *                                    so different critical sections never contend.
+	 * @param callable|null   $usesSqlite Tells whether WordPress runs on SQLite. Tests inject it.
+	 * @param OptionLock|null $optionLock The lock to use on SQLite. Tests inject it.
 	 */
 	public function __construct(
 		private readonly \wpdb $wpdb,
-		private readonly string $lockSpace
+		private readonly string $lockSpace,
+		?callable $usesSqlite = null,
+		?OptionLock $optionLock = null
 	) {
+		$this->usesSqlite = $usesSqlite ?? array( OptionLock::class, 'databaseIsSqlite' );
+		$this->optionLock = $optionLock;
 	}
 
 	/**
@@ -57,6 +79,10 @@ class AdvisoryLock {
 	public function withLock( $key, callable $callback ) {
 		$name = $this->lockName( (string) $key );
 		$wpdb = $this->wpdb;
+
+		if ( ( $this->usesSqlite )() ) {
+			return $this->withOptionLock( $name, (string) $key, $callback );
+		}
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Named lock, nothing to cache.
 		$acquired = $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, self::TIMEOUT_SECONDS ) );
@@ -75,7 +101,34 @@ class AdvisoryLock {
 	}
 
 	/**
-	 * Build a tenant-specific MySQL lock name.
+	 * Run a callback while holding an option-row lock.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param string           $name     The lock name.
+	 * @param string           $key      The entity key, for the message.
+	 * @param callable():mixed $callback The work to run under the lock.
+	 * @return mixed The callback's return value.
+	 *
+	 * @throws AdvisoryLockException When the lock cannot be acquired within the timeout.
+	 */
+	private function withOptionLock( string $name, string $key, callable $callback ) {
+		$this->optionLock ??= new OptionLock( $this->wpdb, self::TIMEOUT_SECONDS );
+
+		if ( ! $this->optionLock->acquire( $name ) ) {
+			// phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Not HTML output here; escaped where printed.
+			throw new AdvisoryLockException( sprintf( 'Could not acquire the %s advisory lock for key %s.', $this->lockSpace, $key ) );
+		}
+
+		try {
+			return $callback();
+		} finally {
+			$this->optionLock->release( $name );
+		}
+	}
+
+	/**
+	 * Build a tenant-specific lock name.
 	 *
 	 * @since 1.0.0
 	 *

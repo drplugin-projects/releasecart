@@ -13,6 +13,7 @@ namespace DrPlugin\WP\ReleaseCart\REST;
 defined( 'ABSPATH' ) || exit;
 
 use DateTimeImmutable;
+use DrPlugin\WP\ReleaseCart\Products\Files\UploadedFile;
 use DrPlugin\WP\ReleaseCart\Products\ProductNotFoundException;
 use DrPlugin\WP\ReleaseCart\Products\ProductRepository;
 use DrPlugin\WP\ReleaseCart\Storage\StorageException;
@@ -422,7 +423,10 @@ final class ReleasesController extends AbstractRestController {
 	}
 
 	/**
-	 * Return the uploaded package, an empty array, or a refusal for a non-ZIP file.
+	 * Return the uploaded package, an empty array, or a refusal.
+	 *
+	 * An upload PHP refused names PHP's own limit. The media limit does not apply
+	 * to packages: on multisite it is 1500 KB by default.
 	 *
 	 * @since 1.0.0
 	 *
@@ -430,27 +434,24 @@ final class ReleasesController extends AbstractRestController {
 	 * @return array<string, mixed>|WP_Error The `$_FILES`-shaped package entry, an empty array, or the refusal.
 	 */
 	private function packageFile( WP_REST_Request $request ) {
-		$files = $request->get_file_params();
+		$upload = UploadedFile::read(
+			$request->get_file_params(),
+			'package',
+			(int) $request->get_header( 'content_length' ),
+			UploadedFile::postMaxSize(),
+			$this->isUploadedFile
+		);
 
-		if ( ! isset( $files['package'] ) || ! is_array( $files['package'] ) ) {
+		if ( UploadedFile::NONE === $upload->status() ) {
 			return array();
 		}
 
-		$package = $files['package'];
-
-		if ( ! isset( $package['tmp_name'] ) || '' === (string) $package['tmp_name'] ) {
-			return array();
+		if ( ! $upload->ok() && UploadedFile::EMPTY !== $upload->status() ) {
+			return $this->invalidParams( array( $upload->message( UploadedFile::phpLimit() ) ) );
 		}
 
-		if ( UPLOAD_ERR_OK !== (int) ( $package['error'] ?? UPLOAD_ERR_OK ) ) {
-			return array();
-		}
-
-		$path = (string) $package['tmp_name'];
-
-		if ( ! ( $this->isUploadedFile )( $path ) ) {
-			return array();
-		}
+		$package = $upload->entry();
+		$path    = $upload->path();
 
 		// Judge the content only. Package storage does not use the media file types.
 		if ( ! function_exists( 'wp_zip_file_is_valid' ) ) {

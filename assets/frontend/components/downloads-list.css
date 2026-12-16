@@ -70,6 +70,23 @@
 	color: var(--releasecart-color-primary);
 }
 
+/* A file's link, then its limit lines on the same row when they fit. */
+.releasecart-downloads-list__file {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--releasecart-space-1) var(--releasecart-space-3);
+}
+
+.releasecart-downloads-list__file-note {
+	color: var(--releasecart-color-text-muted);
+	font-size: var(--releasecart-font-size-sm);
+}
+
+.releasecart-downloads-list__file--unavailable .releasecart-downloads-list__file-label {
+	color: var(--releasecart-color-text-muted);
+}
+
 .releasecart-downloads-list__updates {
 	display: flex;
 	flex-direction: column;

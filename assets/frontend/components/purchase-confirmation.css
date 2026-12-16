@@ -154,3 +154,20 @@
 .releasecart-purchase-confirmation__file-link {
 	color: var(--releasecart-color-primary);
 }
+
+/* A file's link, then its limit lines on the same row when they fit. */
+.releasecart-purchase-confirmation__file {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: var(--releasecart-space-1) var(--releasecart-space-3);
+}
+
+.releasecart-purchase-confirmation__file-note {
+	color: var(--releasecart-color-text-muted);
+	font-size: var(--releasecart-font-size-sm);
+}
+
+.releasecart-purchase-confirmation__file--unavailable .releasecart-purchase-confirmation__file-label {
+	color: var(--releasecart-color-text-muted);
+}

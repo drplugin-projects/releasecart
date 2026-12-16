@@ -14,6 +14,7 @@ defined( 'ABSPATH' ) || exit;
 
 use DrPlugin\WP\ReleaseCart\Core\Hookable;
 use DrPlugin\WP\ReleaseCart\Database\Logger;
+use DrPlugin\WP\ReleaseCart\Frontend\OrderReceiptUrl;
 use DrPlugin\WP\ReleaseCart\Licensing\License;
 use DrPlugin\WP\ReleaseCart\Licensing\LicenseService;
 use DrPlugin\WP\ReleaseCart\Orders\Order;
@@ -86,15 +87,17 @@ final class EmailListener implements Hookable {
 	 * Wire the listener with its collaborators.
 	 *
 	 * @since 1.0.0
+	 * @since 1.2.0 Takes the order's receipt address.
 	 *
-	 * @param EmailRegistry     $emails    The email registry (resolves an email by id).
-	 * @param Mailer            $mailer    The mailer that renders and sends.
-	 * @param OrderService      $orders    Order reads (jobs reload the order fresh).
-	 * @param LicenseService    $licenses  License reads (order keys, single license reload).
-	 * @param ProductService    $products  Product reads (product names for keys/delivery).
-	 * @param CustomerDownloads $downloads The signed-download assembler for the links section.
-	 * @param Money             $money     Minor-unit money formatting for the receipt.
-	 * @param Logger            $logger    The `_logs` audit writer.
+	 * @param EmailRegistry     $emails     The email registry (resolves an email by id).
+	 * @param Mailer            $mailer     The mailer that renders and sends.
+	 * @param OrderService      $orders     Order reads (jobs reload the order fresh).
+	 * @param LicenseService    $licenses   License reads (order keys, single license reload).
+	 * @param ProductService    $products   Product reads (product names for keys/delivery).
+	 * @param CustomerDownloads $downloads  The signed-download assembler for the links section.
+	 * @param Money             $money      Minor-unit money formatting for the receipt.
+	 * @param Logger            $logger     The `_logs` audit writer.
+	 * @param OrderReceiptUrl   $receiptUrl The order's receipt address for "View your order".
 	 */
 	public function __construct(
 		private readonly EmailRegistry $emails,
@@ -104,7 +107,8 @@ final class EmailListener implements Hookable {
 		private readonly ProductService $products,
 		private readonly CustomerDownloads $downloads,
 		private readonly Money $money,
-		private readonly Logger $logger
+		private readonly Logger $logger,
+		private readonly OrderReceiptUrl $receiptUrl
 	) {
 	}
 
@@ -385,8 +389,24 @@ final class EmailListener implements Hookable {
 			'discount'   => $discount,
 			'total'      => $this->money->format( $order->total(), $currency ),
 			'licenses'   => $licenses,
-			'downloads'  => $this->downloads->entriesForOrder( $order, self::EMAIL_DOWNLOAD_TTL ),
+			'downloads'  => $this->emailDownloads( $order ),
+			'order_url'  => (string) $this->receiptUrl->forOrder( $order ),
 		);
+	}
+
+	/**
+	 * The order's download entries that still have a link.
+	 *
+	 * An email lists the files that can be downloaded when it is built, so an entry
+	 * whose files are all past their limit or expiry is left out.
+	 *
+	 * @since 1.2.0
+	 *
+	 * @param Order $order The order.
+	 * @return array<int, array<string, mixed>>
+	 */
+	private function emailDownloads( Order $order ): array {
+		return CustomerDownloads::forTemplates( $this->downloads->entriesForOrder( $order, self::EMAIL_DOWNLOAD_TTL ) )['downloads'];
 	}
 
 	/**
@@ -415,7 +435,8 @@ final class EmailListener implements Hookable {
 				'reference' => (string) $order->id(),
 				'uuid'      => $order->uuid(),
 			),
-			'downloads'    => $this->downloads->entriesForOrder( $order, self::EMAIL_DOWNLOAD_TTL ),
+			'downloads'    => $this->emailDownloads( $order ),
+			'order_url'    => (string) $this->receiptUrl->forOrder( $order ),
 		);
 	}
 

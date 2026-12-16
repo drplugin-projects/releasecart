@@ -145,11 +145,17 @@ function releaseFormData( form, file ) {
  *
  * Each release row also renders the components extensions registered.
  *
- * @param {Object}          props           Component props.
- * @param {(number|string)} props.productId The product whose releases to manage.
+ * @param {Object}          props              Component props.
+ * @param {(number|string)} props.productId    The product whose releases to manage.
+ * @param {boolean}         [props.isLicensed] Whether the product issues license keys.
+ * @param {string}          [props.type]       The product type.
  * @return {Element} The releases panel element.
  */
-export default function ReleasesPanel( { productId } ) {
+export default function ReleasesPanel( {
+	productId,
+	isLicensed = true,
+	type = 'digital',
+} ) {
 	const queryClient = useQueryClient();
 	const extensions = useReleaseRowExtensions();
 	const base = `/products/${ productId }/releases`;
@@ -474,6 +480,15 @@ export default function ReleasesPanel( { productId } ) {
 					? __( 'SHA-256 checksum copied.', 'releasecart' )
 					: '' }
 			</div>
+			{ ! isLicensed && type !== 'bundle' && (
+				// Releases reach buyers only through a license key.
+				<Notice status="info" isDismissible={ false }>
+					{ __(
+						'This product has no license keys, so buyers do not receive its releases. Add the files buyers download on the Files tab.',
+						'releasecart'
+					) }
+				</Notice>
+			) }
 			<h2>{ __( 'Upload a new release', 'releasecart' ) }</h2>
 			{ uploadError && (
 				<Notice status="error" isDismissible={ false }>
